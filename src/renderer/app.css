@@ -138,6 +138,7 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .event { position: absolute; top: 0; max-width: 190px; height: 25px; padding: 0 9px; border-radius: 5px; font-size: 13px; line-height: 25px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--lamp); color: #1c2046; }
 .event b { margin-right: 5px; font-weight: 800; }
 .event.room { background: #8fb0ff; }
+.event.leave { background: #6fdcb6; }
 .cloud.slow { animation: drift 90s ease-in-out infinite alternate; }
 .cloud.slower { animation: drift 140s ease-in-out infinite alternate-reverse; }
 @keyframes drift { from { transform: translateX(-30px); } to { transform: translateX(46px); } }
@@ -311,6 +312,30 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .rooms input:checked + span { background: var(--c); border-color: var(--c); color: var(--paper); }
 .rooms input:disabled:not(:checked) + span { background: var(--soft); border-color: transparent; color: var(--ink-2); font-weight: 450; }
 .rooms input:focus-visible + span { outline: 2.5px solid var(--focus); outline-offset: 2px; }
+/* 쉬는 시간 고르기 */
+.spans { display: grid; grid-template-columns: 1fr 1fr 1fr 1.45fr; gap: 3px; margin: 6px 0; padding: 3px; border-radius: 11px; background: var(--soft); }
+.spans label { position: relative; cursor: pointer; text-align: center; }
+.spans input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.spans span { display: block; padding: 5px 2px; border-radius: 8px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.spans input:checked + span { background: var(--c); color: var(--paper); font-weight: 750; }
+.spans input:focus-visible + span { outline: 2.5px solid var(--focus); outline-offset: 1px; }
+.bar { margin: 8px 8px 2px; }
+.track { position: relative; height: 30px; border-radius: 8px; background: var(--soft); overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; }
+.track .off { position: absolute; top: 0; bottom: 0; background: var(--c); border-radius: 6px; }
+.track .lunch { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-size: 11px; font-weight: 650; color: var(--ink-2); background: color-mix(in srgb, var(--paper) 72%, transparent); pointer-events: none; }
+.hours { position: relative; height: 20px; font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.hours span { position: absolute; top: 2px; transform: translateX(-50%); }
+.tally { min-height: 24px; padding: 4px 0 6px; font-size: 14px; color: var(--ink-2); }
+.tally b { margin-right: 7px; color: var(--c); font-weight: 800; }
+.lengths { display: flex; gap: 5px; margin: 0 0 6px 58px; }
+.lengths button { padding: 3px 10px; border-radius: 7px; background: var(--soft); font-size: 13px; font-weight: 650; color: var(--ink-2); }
+.lengths button:hover:enabled { color: var(--ink); background: var(--line); }
+.lengths [aria-pressed=true] { background: var(--c-soft) !important; color: var(--c) !important; }
+.slip.done .spans label:not(:has(input:checked)), .slip.done .lengths { display: none; }
+.slip.done .spans { grid-template-columns: max-content; background: none; padding: 0; margin-left: 58px; }
+.slip.done .spans span { padding-inline: 14px; }
+.slip.done .track { cursor: default; }
+
 .notes { padding: 4px 18px 8px; color: var(--ink-2); font-size: 14px; }
 .slip footer { position: relative; margin-top: 6px; padding: 12px 14px 14px; border-top: 2px dashed var(--c); }
 .slip footer .error { padding: 0 4px 8px; }
@@ -326,7 +351,9 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 @keyframes press { from { transform: rotate(-11deg) scale(1.9); opacity: 0; } }
 .slip.done .pick { display: none; }
 .row .typed { flex: 1; }
-.row .typed.time { flex: 1 1 96px; }
+.row .typed.time { flex: 1 1 92px; }
+.row .typed.time input[type=text] { padding: 5px 22px 5px 6px; font-size: 14.5px; }
+.row .typed.time .pick { width: 20px; height: 20px; margin: 0 2px 0 -22px; padding: 1px; }
 .edit .typed.date { flex: 1 1 165px; }
 .edit .typed.time { flex: 1 1 120px; }
 .slip.done .spot { border-color: transparent; }

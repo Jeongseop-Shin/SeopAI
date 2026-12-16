@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const { readCommand, readMessage, readTodo } = require('../src/main/interpret');
 
 const base = '2026-12-16';
-const cmd = (text, ask = null) => readCommand(text, { base, ask });
+const work = { workStart: '09:00', workEnd: '18:00', lunchStart: '12:00', lunchEnd: '13:00', halfAt: '' };
+const cmd = (text, ask = null) => readCommand(text, { base, ask, work });
 
 test('회의실 예약', async () => {
   const r = await cmd('금요일 3시 6명 회의실 잡아줘');
@@ -19,11 +20,39 @@ test('빠진 값은 비워 두고 알려 준다', async () => {
   assert.equal(r.notes.length, 2);
 });
 
-test('휴가', async () => {
-  assert.deepEqual((await cmd('12월 24일 오후 반차 써줘')).fields,
-    { date: '2026-12-24', endDate: '2026-12-24', type: '오후 반차', reason: '' });
+test('휴가: 종일과 기간', async () => {
   assert.deepEqual((await cmd('24일부터 26일까지 연차')).fields,
-    { date: '2026-12-24', endDate: '2026-12-26', type: '연차', reason: '' });
+    { kind: '연차', date: '2026-12-24', endDate: '2026-12-26', span: 'day', start: '09:00', end: '18:00', reason: '' });
+  assert.equal((await cmd('내일 병가')).fields.kind, '병가');
+  assert.equal((await cmd('내일 종일 휴가')).fields.span, 'day');
+});
+
+test('휴가: 시간', async () => {
+  const cases = {
+    '12월 24일 오후 반차 써줘': ['pm', '14:00', '18:00'],
+    '내일 오전 반차': ['am', '09:00', '14:00'],
+    '내일 반차': ['pm', '14:00', '18:00'],
+    '내일 2시부터 4시까지 휴가': ['time', '14:00', '16:00'],
+    '내일 3시부터 휴가': ['time', '15:00', '18:00'],
+    '내일 11시까지 휴가': ['time', '09:00', '11:00'],
+    '내일 10시부터 3시간 휴가': ['time', '10:00', '13:00'],
+    '내일 오후에 두시간 연차': ['time', '16:00', '18:00'],
+    '내일 오전 2시간 연차': ['time', '09:00', '11:00'],
+    '내일 반반차': ['time', '16:00', '18:00'],
+    '내일 오전 반반차': ['time', '09:00', '11:00'],
+    '내일 4시 반반차': ['time', '16:00', '18:00'],
+    '내일 3시 반차': ['time', '15:00', '18:00'],
+  };
+  for (const [text, want] of Object.entries(cases)) {
+    const { fields: f } = await cmd(text);
+    assert.deepEqual([f.span, f.start, f.end], want, text);
+    assert.equal(f.endDate, f.date, text);
+  }
+});
+
+test('종일 회의실', async () => {
+  const { fields: f } = await cmd('금요일 종일 회의실 잡아줘');
+  assert.deepEqual([f.start, f.end], ['09:00', '18:00']);
 });
 
 test('날짜가 여러 개면 알려 준다', async () => {

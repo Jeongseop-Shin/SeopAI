@@ -32,3 +32,10 @@ test('근무 시간 설정', () => {
   assert.equal(settings.save({ workStart: '10:00', workEnd: '19:00' }).workEnd, '19:00');
   assert.throws(() => settings.save({ workEnd: '08:00' }));
 });
+
+test('점심과 반차 기준', () => {
+  assert.equal(settings.save({ workStart: '09:00', workEnd: '18:00', halfAt: '13:00' }).halfAt, '13:00');
+  assert.throws(() => settings.save({ halfAt: '19:00' }));
+  assert.throws(() => settings.save({ lunchEnd: '' }));
+  assert.equal(settings.save({ lunchStart: '', lunchEnd: '', halfAt: '' }).lunchStart, '');
+});

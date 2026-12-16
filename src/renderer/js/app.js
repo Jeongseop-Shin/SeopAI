@@ -56,12 +56,35 @@ const workStart = timeField('09:00', '출근 시간', { lean: 'start' });
 const workEnd = timeField('18:00', '퇴근 시간', { lean: 'end' });
 $('set-start').append(workStart.node);
 $('set-end').append(workEnd.node);
+const lunchStart = timeField('', '점심 시작', { optional: true });
+const lunchEnd = timeField('', '점심 끝', { optional: true });
+const halfAt = timeField('', '반차 나누는 시간', { optional: true });
+$('set-lunch-start').append(lunchStart.node);
+$('set-lunch-end').append(lunchEnd.node);
+$('set-half').append(halfAt.node);
+
+/** 저장하기 전에도 반차가 몇 시에 나뉘는지 바로 보여 준다. */
+function showHalf() {
+  const work = {
+    workStart: workStart.value, workEnd: workEnd.value, lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value,
+  };
+  const ok = work.workStart && work.workEnd > work.workStart;
+  if (ok) halfAt.input.placeholder = `비우면 ${when.formatTime(timeoff.halfAt({ ...work, halfAt: '' }))}`;
+  $('half-help').textContent = ok
+    ? `오전 반차는 ${when.formatTime(timeoff.halfAt(work))}에 끝나고, 오후 반차는 그때 시작해요. 회사 기준에 맞게 바꿔 주세요.`
+    : '';
+}
+for (const field of [workStart, workEnd, lunchStart, lunchEnd, halfAt]) field.onChange = showHalf;
 
 async function fillSettings() {
   await refresh();
   const { settings, model } = S;
   workStart.set(settings.workStart);
   workEnd.set(settings.workEnd);
+  lunchStart.set(settings.lunchStart);
+  lunchEnd.set(settings.lunchEnd);
+  halfAt.set(settings.halfAt);
+  showHalf();
   $('set-look').value = settings.look;
   $('set-practice').checked = settings.practice;
   $('set-url').value = settings.daouUrl;
@@ -81,10 +104,11 @@ $('open-daou').onclick = async () => {
 };
 $('settings-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('settings-error').textContent = workStart.problem() || workEnd.problem();
+  $('settings-error').textContent = [workStart, workEnd, lunchStart, lunchEnd, halfAt].map((f) => f.problem()).find(Boolean) || '';
   if ($('settings-error').textContent) return;
   const patch = {
-    workStart: workStart.value, workEnd: workEnd.value, look: $('set-look').value,
+    workStart: workStart.value, workEnd: workEnd.value,
+    lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
     practice: $('set-practice').checked, daouUrl: $('set-url').value, seal: $('set-seal').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;

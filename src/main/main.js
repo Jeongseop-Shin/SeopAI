@@ -7,6 +7,7 @@ const {
 
 const paths = require('./paths');
 const when = require('../shared/when');
+const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
 const { settings, todos, slips, validDate, validTime } = require('./store');
 const { readCommand, readMessage, readTodo } = require('./interpret');
@@ -113,7 +114,7 @@ const UNSUPPORTED = {
 
 async function ask(text) {
   const base = when.today();
-  const read = await readCommand(text, { base, ask: await asker() });
+  const read = await readCommand(text, { base, ask: await asker(), work: settings.get() });
   if (read.intent === 'todo') {
     return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
   }
@@ -134,7 +135,7 @@ function openSlip(type, fields, notes = []) {
 /** 버튼으로 바로 여는 빈 신청서. 회의실은 다음 정각부터 한 시간으로 채워 둔다. */
 function blankSlip(type) {
   const date = when.today();
-  if (type === 'leave') return openSlip('leave', { date: '', endDate: '', type: '연차', reason: '' });
+  if (type === 'leave') return openSlip('leave', { kind: '연차', span: 'day', date: '', endDate: '', start: '', end: '', reason: '' });
   if (type !== 'room') throw new Error('없는 신청서예요.');
   const hour = new Date().getHours() + 1;
   return openSlip('room', hour < 23
@@ -156,21 +157,33 @@ function checkRoom(f) {
   return out;
 }
 
-function checkLeave(f) {
-  const out = {
-    date: validDate(f.date),
-    type: ['연차', '오전 반차', '오후 반차', '병가'].includes(f.type) ? f.type : null,
-    reason: String(f.reason || '').trim().slice(0, 100),
-  };
-  out.endDate = /반차/.test(out.type) ? out.date : validDate(f.endDate) || out.date;
-  if (!out.type) throw new Error('휴가 종류를 골라 주세요.');
-  if (!out.date) throw new Error('날짜를 적어 주세요.');
-  if (out.endDate < out.date) throw new Error('끝나는 날이 시작일보다 빨라요.');
-  return out;
-}
+function checkLeave(f, work) {
+  const kind = ['연차', '병가'].includes(f.kind) ? f.kind : null;
+  let span = ['day', 'am', 'pm', 'time'].includes(f.span) ? f.span : 'day';
+  const date = validDate(f.date);
+  if (!kind) throw new Error('휴가 종류를 골라 주세요.');
+  if (!date) throw new Error('날짜를 적어 주세요.');
+  const reason = String(f.reason || '').trim().slice(0, 100);
 
-const spanText = (f) => (f.endDate > f.date
-  ? `${when.formatDate(f.date)} ~ ${when.formatDate(f.endDate)}` : when.formatDate(f.date));
+  let start = '';
+  let end = '';
+  if (span !== 'day') {
+    start = validTime(f.start);
+    end = validTime(f.end);
+    if (!start || !end) throw new Error('시간을 적어 주세요.');
+    if (end <= start) throw new Error('끝나는 시간이 시작보다 빨라요.');
+    if (!timeoff.minutes(start, end, work)) throw new Error('근무 시간 밖이에요. 출퇴근 시간은 설정에서 바꿀 수 있어요.');
+    span = timeoff.spanOf(start, end, work);
+    if (span === 'day') { start = ''; end = ''; } // 하루를 꽉 채웠으면 종일이다
+  }
+  const endDate = span === 'day' && f.span === 'day' ? validDate(f.endDate) || date : date;
+  if (endDate < date) throw new Error('끝나는 날이 시작일보다 빨라요.');
+  return { kind, span, date, endDate, start, end, type: timeoff.nameOf(kind, span, start, end, work), reason };
+}
+function spanText(f) {
+  if (f.endDate > f.date) return `${when.formatDate(f.date)} ~ ${when.formatDate(f.endDate)}`;
+  return f.start ? `${when.formatDate(f.date)} ${f.start}~${f.end}` : when.formatDate(f.date);
+}
 
 async function approve(id, fields) {
   const job = pending.get(id);
@@ -193,7 +206,7 @@ async function approve(id, fields) {
     return { text: '다우오피스를 열고 내용을 복사해 뒀어요. 예약은 아직 안 됐으니 그 화면에서 마무리해 주세요.' };
   }
 
-  const f = checkLeave(fields);
+  const f = checkLeave(fields, cfg);
   if (cfg.practice) {
     pending.delete(id);
     slips.add({ type: 'leave', fields: f, status: 'practice' });

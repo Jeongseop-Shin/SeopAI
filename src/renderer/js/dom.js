@@ -40,7 +40,7 @@ function itemsOn(date) {
     if (s.type === 'room' && f.date === date) {
       list.push({ kind: 'room', time: f.start, text: f.title || f.room || '회의실' });
     }
-    if (s.type === 'leave' && f.date <= date && date <= f.endDate) list.push({ kind: 'leave', time: '', text: f.type });
+    if (s.type === 'leave' && f.date <= date && date <= f.endDate) list.push({ kind: 'leave', time: f.start || '', text: f.type });
   }
   return list.sort((a, b) => (a.time || '~').localeCompare(b.time || '~'));
 }

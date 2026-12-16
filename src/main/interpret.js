@@ -6,9 +6,10 @@
  * 모델이 꺼져 있어도 기본 기능은 그대로 돌아간다.
  */
 const when = require('../shared/when');
+const timeoff = require('../shared/timeoff');
 
 const INTENTS = {
-  leave: /연차|반차|휴가|월차|병가/,
+  leave: /연차|반차|휴가|월차|병가|시간차/,
   room: /회의실|미팅룸|회의.{0,12}(?:잡|예약)|미팅.{0,12}(?:잡|예약)/,
   mail: /메일/,
   teams: /팀즈|teams/i,
@@ -24,14 +25,34 @@ function todoRequest(text) {
 const CHANGE = /취소|변경|옮겨|옮기|바꿔|미뤄|삭제/;
 const ASK = /며칠|몇\s*(?:일|개).{0,6}(?:남|있)|남았|남은|얼마나/;
 
-function leaveType(text) {
-  if (/반차/.test(text)) {
-    if (/오전/.test(text)) return '오전 반차';
-    if (/오후/.test(text)) return '오후 반차';
-    return '오후 반차';
+/** 휴가를 하루 중 언제 쓰는지 읽는다. 시간 얘기가 없으면 종일이다. */
+function leaveSpan(src, work, notes) {
+  const half = src.match(/오전|오후/)?.[0];
+  const fill = (start, end) => ({ span: timeoff.spanOf(start, end, work), start, end });
+  const part = (span) => ({ span, ...timeoff.rangeOf(span, work) });
+  if (/종일/.test(src)) return part('day');
+
+  // 길이를 1분으로 두면, 1분보다 길게 나온 것은 끝나는 시간이 글에 있었다는 뜻이다.
+  // "3시 반차"를 "3시 반"으로 읽지 않도록 반차라는 말은 먼저 뺀다.
+  const clock = when.parseTimes(src.replace(/반?반차/g, ' '), 1);
+  const length = src.match(/(\d{1,2}(?:\.5)?)\s*시간\s*(반)?/);
+  const min = length ? +length[1] * 60 + (length[2] ? 30 : 0) : /반반차/.test(src) ? timeoff.fullDay(work) / 4 : 0;
+  const shift = (t, n) => when.toHhmm(Math.min(Math.max(when.toMin(t) + n, 0), 23 * 60 + 59));
+
+  if (clock) {
+    const ends = when.toMin(clock.end) - when.toMin(clock.start) > 1;
+    if (ends) return fill(clock.start, clock.end);
+    if (/(?:시|분|반|:\d{2})\s*까지/.test(src)) return fill(work.workStart, clock.start);
+    return fill(clock.start, min ? shift(clock.start, min) : work.workEnd);
   }
-  if (/병가/.test(text)) return '병가';
-  return '연차';
+  if (min) {
+    if (half === '오전') return fill(work.workStart, shift(work.workStart, min));
+    if (!half) notes.push('몇 시부터인지 없어서 퇴근 전으로 넣었어요.');
+    return fill(shift(work.workEnd, -min), work.workEnd);
+  }
+  if (/반차/.test(src) && !half) notes.push('오전인지 오후인지 없어서 오후로 넣었어요.');
+  if (half) return part(half === '오전' ? 'am' : 'pm');
+  return part(/반차/.test(src) ? 'pm' : 'day');
 }
 
 const COMMAND_SCHEMA = {
@@ -56,7 +77,7 @@ reason: 휴가 사유. 요청에 있을 때만 적는다.
 형식: {"intent":"room","date_text":"","time_text":"","title":"","reason":""}`;
 
 /** @param ask 로컬 모델 호출 함수. 모델을 안 쓰면 null */
-async function readCommand(text, { base, ask }) {
+async function readCommand(text, { base, ask, work }) {
   const todo = todoRequest(text);
   if (todo) return { intent: 'todo', todo: readTodo(todo, base) };
 
@@ -94,21 +115,21 @@ async function readCommand(text, { base, ask }) {
   }
 
   if (intent === 'leave') {
-    const type = leaveType(src);
-    if (/반차/.test(src) && !/오전|오후/.test(src)) notes.push('오전인지 오후인지 없어서 오후로 넣었어요.');
-    const half = /반차/.test(type);
+    const part = leaveSpan(src, work, notes);
+    const days = part.span === 'day' ? dates?.end : dates?.start;
     return {
       intent, notes,
       fields: {
+        kind: /병가/.test(src) ? '병가' : '연차',
         date: dates?.start || '',
-        endDate: (half ? dates?.start : dates?.end) || '',
-        type,
+        endDate: days || '',
+        ...part,
         reason: quoted(guess?.reason),
       },
     };
   }
 
-  let times = when.parseTimes(src);
+  let times = /종일/.test(src) ? { start: work.workStart, end: work.workEnd } : when.parseTimes(src);
   if (!times && guess?.time_text) times = when.parseTimes(guess.time_text);
   if (!times) notes.push('시간을 못 찾았어요. 직접 적어 주세요.');
   const people = src.match(/(\d{1,3})\s*(?:명|인(?![가-힣])|인실|사람)/);

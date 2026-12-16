@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const paths = require('./paths');
 const { makeDate } = require('../shared/when');
+const timeoff = require('../shared/timeoff');
 
 function readJson(file, fallback) {
   try {
@@ -24,7 +25,8 @@ function writeJson(file, data) {
 }
 
 const DEFAULTS = {
-  practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00', look: 'auto',
+  practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
+  lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto',
 };
 
 function cleanUrl(value) {
@@ -50,6 +52,15 @@ const settings = {
     if ('workEnd' in patch) next.workEnd = validTime(patch.workEnd);
     if (!next.workStart || !next.workEnd) throw new Error('출근과 퇴근 시간을 적어 주세요.');
     if (next.workEnd <= next.workStart) throw new Error('퇴근 시간이 출근 시간보다 늦어야 해요.');
+    for (const key of ['lunchStart', 'lunchEnd', 'halfAt']) {
+      if (key in patch) next[key] = validTime(patch[key]) || '';
+    }
+    if (Boolean(next.lunchStart) !== Boolean(next.lunchEnd)) throw new Error('점심은 시작과 끝을 둘 다 적거나 둘 다 비워 주세요.');
+    if (next.lunchStart && next.lunchEnd <= next.lunchStart) throw new Error('점심 끝이 시작보다 늦어야 해요.');
+    if (next.halfAt && (next.halfAt <= next.workStart || next.halfAt >= next.workEnd)) {
+      throw new Error('반차 나누는 시간은 출근과 퇴근 사이여야 해요.');
+    }
+    if (!timeoff.fullDay(next)) throw new Error('점심을 빼면 일하는 시간이 없어요.');
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     if (!next.practice && !next.daouUrl) throw new Error('실제로 쓰려면 다우오피스 주소가 필요해요.');
     writeJson(paths.settingsFile(), next);
