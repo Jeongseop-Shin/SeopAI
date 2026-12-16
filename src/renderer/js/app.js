@@ -99,6 +99,7 @@ async function fillSettings() {
   $('set-url').value = settings.daouUrl;
   $('set-leave').value = settings.leaveSubmit;
   $('set-seal').value = settings.seal;
+  $('set-login').checked = settings.openAtLogin;
   $('seal-preview').textContent = sealText(settings.seal);
   $('set-model').replaceChildren(...(model.list.length
     ? model.list.map((m) => el('option', { value: m, textContent: m, selected: m === model.current }))
@@ -123,7 +124,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   const patch = {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
-    practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, seal: $('set-seal').value,
+    practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, seal: $('set-seal').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {
@@ -135,11 +136,52 @@ $('settings-form').addEventListener('submit', async (event) => {
   }
 });
 
+// ------------------------------------------------------------------ 새 버전
+
+function showUpdate(found) {
+  $('update').hidden = !found;
+  if (found) $('update').title = found.notes.join('\n');
+}
+let sure = 0;
+let tellLater = null;
+$('update').onclick = async () => {
+  try {
+    const out = await seop.updateNow(Date.now() - sure < 8000);
+    if (out === 'ask') {
+      sure = Date.now();
+      toast('쓰던 신청서나 글이 사라져요. 한 번 더 누르면 다시 시작해요.');
+    } else toast('새 버전으로 다시 시작해요');
+  } catch (err) { toast(err.message); }
+};
+$('check-update').onclick = async () => {
+  $('check-update').disabled = true;
+  try {
+    const found = await seop.checkUpdate();
+    showUpdate(found);
+    toast(found ? `새 버전이 있어요: ${found.notes[0]}` : '지금이 가장 새 버전이에요');
+  } catch (err) { toast(err.message); }
+  $('check-update').disabled = false;
+};
+seop.onUpdate(showUpdate);
+seop.version().then(({ date, hash, news, hidden }) => {
+  $('version').textContent = `${shortDate(date)} 버전 (${hash})`;
+  if (!news.length) return;
+  const tell = () => toast(`새 버전으로 바꿨어요: ${news[0]}${news.length > 1 ? ` 외 ${news.length - 1}개` : ''}`);
+  // 트레이에서 조용히 켜졌으면 창을 처음 열 때 알린다.
+  if (hidden) tellLater = tell;
+  else tell();
+}).catch(() => { $('version').textContent = ''; });
+
 // -------------------------------------------------------------------- 시작
 
 seop.onDaouReady(() => { toast('다우오피스에 로그인했어요'); document.dispatchEvent(new Event('daou-ready')); });
 seop.onSlipsChanged(() => { document.dispatchEvent(new Event('leave-sent')); refresh(); });
-seop.onFocusInput(() => { $('input').focus(); refresh(); });
+seop.onFocusInput(() => {
+  tellLater?.();
+  tellLater = null;
+  $('input').focus();
+  refresh();
+});
 setInterval(() => {
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;

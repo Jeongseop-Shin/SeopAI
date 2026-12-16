@@ -26,7 +26,7 @@ function writeJson(file, data) {
 
 const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
-  lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto',
+  lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
 };
 
 function cleanUrl(value) {
@@ -61,6 +61,7 @@ const settings = {
       throw new Error('반차 나누는 시간은 출근과 퇴근 사이여야 해요.');
     }
     if (!timeoff.fullDay(next)) throw new Error('점심을 빼면 일하는 시간이 없어요.');
+    if ('openAtLogin' in patch) next.openAtLogin = Boolean(patch.openAtLogin);
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     // auto: 도장을 찍으면 결재요청까지, me: 결재요청은 사람이
     if ('leaveSubmit' in patch) next.leaveSubmit = patch.leaveSubmit === 'me' ? 'me' : 'auto';

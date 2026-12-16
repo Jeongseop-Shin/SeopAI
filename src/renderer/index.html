@@ -14,6 +14,7 @@
     <button type="button" data-page="calendar">달력</button>
     <button type="button" data-page="slips">신청함</button>
     <span class="grow"></span>
+    <button type="button" class="fresh" id="update" hidden>새 버전<small>다시 시작</small></button>
     <button type="button" data-page="settings">설정</button>
   </nav>
 
@@ -141,6 +142,17 @@
               <input type="text" id="set-seal" maxlength="4">
             </label>
             <span class="seal" id="seal-preview" aria-hidden="true"></span>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>앱</legend>
+          <label class="check">
+            <input type="checkbox" id="set-login">
+            <span>PC를 켜면 자동으로 시작<small>창 없이 트레이에서 켜져요. Ctrl+Shift+Space로 부르면 돼요.</small></span>
+          </label>
+          <div class="version">
+            <span id="version" class="dim"></span>
+            <button type="button" class="plain" id="check-update">새 버전 확인</button>
           </div>
         </fieldset>
         <div class="save">

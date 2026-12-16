@@ -13,6 +13,7 @@ const { settings, todos, slips, validDate, validTime } = require('./store');
 const { readCommand, readMessage, readTodo } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
+const update = require('./update');
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
@@ -27,11 +28,13 @@ const TITLE_BAR = {
 let win = null;
 let tray = null;
 let quitting = false;
+const arg = (name) => process.argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
 
 // ------------------------------------------------------------------ 창
 
 function createWindow() {
   win = new BrowserWindow({
+    show: arg('hidden') === null, // 켜질 때부터 트레이에만 있을 수도 있다
     width: 1280,
     height: 860,
     minWidth: 1000,
@@ -80,10 +83,46 @@ app.whenReady().then(async () => {
   ]));
   tray.on('click', toggle);
   globalShortcut.register(HOTKEY, toggle);
+  if (settings.get().openAtLogin) startWithPc(true); // 폴더를 옮겼어도 맞는 곳을 가리키게 한다
+  win.webContents.once('did-finish-load', () => lookForUpdate({ starting: true }));
+  setInterval(lookForUpdate, 10 * 60 * 1000);
+  win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); });
 });
 app.on('second-instance', show);
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); });
+
+// ---------------------------------------------------------------- 새 버전
+
+/** PC를 켜면 트레이에서 조용히 시작한다. */
+function startWithPc(on) {
+  app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: [`"${update.ROOT}"`, '--hidden'] });
+}
+
+let found = null; // 아직 바꾸지 않은 새 버전
+let lookedAt = 0;
+/** 지금 다시 시작해도 잃을 것이 없는지 */
+const nothingToLose = async () => !pending.size && !live.isBusy() && BrowserWindow.getAllWindows().length === 1
+  && win.webContents.executeJavaScript('isIdle()').catch(() => false);
+
+/** 새 버전을 찾아본다. 켜자마자거나 창을 숨겨 둔 동안에는 알아서 바꾸고, 쓰는 중이면 버튼만 보여 준다. */
+async function lookForUpdate({ starting = false } = {}) {
+  lookedAt = Date.now();
+  try { found = await update.check(); } catch { return; } // 인터넷이 끊겼거나 깃이 없으면 다음에 다시 본다
+  if (!found) return;
+  if (!found.install && (starting || !win.isVisible()) && await nothingToLose()) {
+    try { await switchOver(); return; } catch { /* 버튼을 누르면 이유를 보여 준다 */ }
+  }
+  win.webContents.send('update-ready', found);
+}
+/** 새 버전으로 바꾸고 다시 시작한다. 숨어 있었으면 숨은 채로 켜진다. */
+async function switchOver() {
+  if (found?.install) throw new Error('이번 버전은 설치할 게 더 있어요. 종료한 뒤 터미널에서 git pull, npm install, npm start를 해 주세요.');
+  if (live.isBusy()) throw new Error('다우오피스 신청을 처리하고 있어요. 끝나면 다시 눌러 주세요.');
+  const before = await update.apply();
+  app.relaunch({ args: [update.ROOT, `--updated=${before}`, ...(win.isVisible() ? [] : ['--hidden'])] });
+  app.quit();
+}
 
 // ---------------------------------------------------------------- 요청 처리
 
@@ -376,7 +415,24 @@ const api = {
   setLook: (look) => {
     if (TITLE_BAR[look]) win.setTitleBarOverlay?.(TITLE_BAR[look]);
   },
-  saveSettings: (patch) => settings.save(patch || {}),
+  saveSettings: (patch) => {
+    const was = settings.get().openAtLogin;
+    const next = settings.save(patch || {});
+    if (next.openAtLogin !== was) startWithPc(next.openAtLogin);
+    return next;
+  },
+  /** 지금 버전. 방금 새 버전으로 바꿔서 켜졌으면 바뀐 점도 준다. */
+  version: async () => ({ ...await update.current(), news: await update.since(arg('updated') || ''), hidden: !win.isVisible() }),
+  checkUpdate: async () => {
+    lookedAt = Date.now();
+    try { found = await update.check(); } catch { throw new Error('새 버전을 확인하지 못했어요. 인터넷과 깃 설정을 확인하세요.'); }
+    return found;
+  },
+  updateNow: (sure) => (async () => {
+    if (!sure && !(await nothingToLose())) return 'ask';
+    await switchOver();
+    return 'going';
+  })(),
   openDaou: () => { live.show(settings.get().daouUrl); },
   logoutDaou: () => live.logout(settings.get().daouUrl, paths.loginFile()),
 };

@@ -11,6 +11,8 @@ npm install
 npm start
 ```
 
+- **새 버전은 앱이 알아서 받아요.** 켤 때와 10분마다 깃을 확인해서, 켜자마자거나 창을 숨겨 둔 동안이면 바로 바꾸고 다시 시작해요. 쓰는 중이면 왼쪽 아래에 **새 버전** 버튼만 보여 줘요.
+- 설정에서 **PC를 켜면 자동으로 시작**을 켜면 터미널을 열 일이 없어요.
 - 창을 닫으면 종료되지 않고 작업 표시줄 트레이로 들어가요. 트레이 아이콘을 오른쪽 클릭하면 종료할 수 있어요.
 - `Ctrl+Shift+Space`로 어디서든 불러내고 숨겨요.
 - [Ollama](https://ollama.com)를 켜 두면 로컬 모델을 써요. 꺼져 있어도 규칙만으로 돌아가요.
@@ -80,6 +82,7 @@ src/main/daou/          live.js 다우오피스 연결, page.js와 leavepage.js 
                         rooms.js 빈 방 계산, leave.js 휴가 날수와 결재선,
                         keep.js 로그인 유지, practice.js 연습용
 src/main/main.js        창, 트레이, 승인 처리
+src/main/update.js      새 버전 확인하고 받기
 src/renderer/js/        scene.js 풍경, todos.js 할 일, calendar.js 달력, slips.js 신청서, chat.js 비서
 ```
 

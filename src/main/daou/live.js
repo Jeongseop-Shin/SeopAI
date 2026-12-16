@@ -385,4 +385,4 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
   return { docId, state: 'unsure', why: '결재요청을 눌렀지만 올라갔는지 확인하지 못했어요' };
 });
 
-module.exports = { wake, logout, show, login, rooms, book, cancel, leave, applyLeave, docState, DOC };
+module.exports = { isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, docState, DOC };

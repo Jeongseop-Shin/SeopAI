@@ -46,6 +46,12 @@ function digestCard({ items, engine, timing }) {
     add);
 }
 
+/** 지금 앱이 다시 시작돼도 잃을 게 없는지. 쓰던 글이나 아직 안 옮긴 것이 있으면 false */
+function isIdle() {
+  return !$('input').value.trim() && !$('new-todo').value.trim() && !$('send').disabled && !editing && !$('page-settings').checkVisibility()
+    && ![...document.querySelectorAll('.found .go')].some((b) => !b.disabled);
+}
+
 const mode = () => document.querySelector('input[name=mode]:checked').value;
 function setMode(value) {
   document.querySelector(`input[name=mode][value=${value}]`).checked = true;
