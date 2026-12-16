@@ -94,7 +94,7 @@ button:disabled { cursor: default; opacity: .5; }
 .row > :last-child { padding: 5px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .row input, .row select { border: 1px solid transparent; border-radius: 3px; background: none; padding: 3px 6px; min-width: 0; }
 .row input:hover:enabled, .row select:hover:enabled { border-color: var(--rule-soft); }
-.row input:disabled, .row select:disabled { opacity: 1; color: var(--ink); }
+.row input:disabled:not([type=radio]), .row select:disabled { opacity: 1; color: var(--ink); }
 .row input[type=text] { flex: 1; }
 .row input[type=number] { width: 72px; }
 .row .day { color: var(--ink-2); font-size: 14px; }
@@ -105,7 +105,7 @@ button:disabled { cursor: default; opacity: .5; }
 .rooms input { position: absolute; opacity: 0; inset: 0; }
 .rooms span { display: block; padding: 4px 12px; border: 1px solid var(--rule); border-radius: 3px; }
 .rooms input:checked + span { background: var(--pen); border-color: var(--pen); color: #fff; }
-.rooms input:disabled + span { color: var(--ink-2); border-color: var(--rule-soft); background: var(--tint); }
+.rooms input:disabled:not(:checked) + span { color: var(--ink-2); border-color: var(--rule-soft); background: var(--tint); }
 .rooms input:disabled:not(:checked) + span { text-decoration: line-through; }
 .rooms input:focus-visible + span { outline: 2px solid var(--pen); outline-offset: 2px; }
 
@@ -115,7 +115,9 @@ button:disabled { cursor: default; opacity: .5; }
 .actions { display: flex; align-items: center; gap: 6px; }
 .grow { flex: 1; }
 .slip-foot .error { margin-bottom: 8px; }
-.slip.done .actions, .slip.done .notes { display: none; }
+/* 끝난 신청서에는 고른 회의실만 남긴다. */
+.slip.done .slip-foot, .slip.done .rooms label:not(:has(input:checked)) { display: none; }
+.slip.done .row:nth-last-child(2) { border-bottom: 0; }
 .slip.dropped { opacity: .55; }
 
 /* 메시지 정리 결과 */
