@@ -180,4 +180,28 @@ async function readMessage(text, { base, ask }) {
   return { items, engine, timing };
 }
 
-module.exports = { readCommand, readMessage };
+// ---------------------------------------------------------- 직접 쓴 할 일
+
+/**
+ * "내일 오후 3시 치과" -> { task: '치과', date, time }
+ * 날짜와 시간은 맨 앞에 있을 때만 떼어 낸다. 문장 중간에서 떼면 말이 망가진다.
+ */
+function readTodo(text, base) {
+  const full = String(text).replace(/\s+/g, ' ').trim().slice(0, 200);
+  const time = when.parseTimes(full)?.start || null;
+  const date = when.parseDates(full, base)?.start || (time ? base : null);
+  let task = full;
+  const [first] = when.findDates(full, base);
+  const cut = (phrase) => {
+    if (phrase && task.startsWith(phrase)) {
+      task = task.slice(phrase.length).replace(/^(?:\([월화수목금토일]\))?(?:까지|에)?(?:\s+|$)/, (m) => (m ? '\u0000' : ''));
+      // 바로 다른 글자가 이어지면("내일배움카드") 날짜가 아니라 낱말의 일부다.
+      task = task.startsWith('\u0000') ? task.slice(1) : full;
+    }
+  };
+  cut(first?.text);
+  cut(task.match(/^(?:(?:오전|오후|아침|저녁|밤)\s*)?\d{1,2}(?:\s*시(?!간)(?:\s*반|\s*\d{1,2}\s*분)?|:\d{2})/)?.[0]);
+  return { task: task.trim() || full, date, time };
+}
+
+module.exports = { readCommand, readMessage, readTodo };

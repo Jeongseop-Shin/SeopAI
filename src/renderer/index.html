@@ -47,7 +47,12 @@
 
   <aside class="side" aria-label="할 일">
     <h2>할 일</h2>
+    <form id="add-todo">
+      <input type="text" id="new-todo" maxlength="200" placeholder="금요일까지 견적서 보내기" aria-label="할 일 추가">
+      <button type="submit" class="plain">추가</button>
+    </form>
     <div id="todos"></div>
+    <div id="undo" role="status" hidden><span id="undo-text"></span><button type="button" id="undo-go">되돌리기</button></div>
   </aside>
 
   <dialog id="settings">

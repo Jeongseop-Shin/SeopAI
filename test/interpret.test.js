@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readCommand, readMessage } = require('../src/main/interpret');
+const { readCommand, readMessage, readTodo } = require('../src/main/interpret');
 
 const base = '2026-12-16';
 const cmd = (text, ask = null) => readCommand(text, { base, ask });
@@ -89,4 +89,22 @@ test('모델이 이상한 답을 주면 규칙으로 정리하고 알린다', as
   const { items, engine } = await readMessage(MESSAGE, { base, ask: async () => ({ answer: '네!' }) });
   assert.equal(engine, 'failed');
   assert.equal(items.length, 2);
+});
+
+test('직접 쓴 할 일에서 날짜와 시간을 나눈다', () => {
+  const cases = {
+    '금요일까지 견적서 보내기': ['견적서 보내기', '2026-12-18', null],
+    '내일 오후 3시 치과': ['치과', '2026-12-17', '15:00'],
+    '12/24(목) 10시 반 리허설': ['리허설', '2026-12-24', '10:30'],
+    '4시 30분에 전화': ['전화', '2026-12-16', '16:30'],
+    '견적서 금요일까지 보내기': ['견적서 금요일까지 보내기', '2026-12-18', null],
+    '우유 사기': ['우유 사기', null, null],
+    '내일': ['내일', '2026-12-17', null],
+    '3시간짜리 강의 듣기': ['3시간짜리 강의 듣기', null, null],
+  };
+  for (const [text, want] of Object.entries(cases)) {
+    const t = readTodo(text, base);
+    assert.deepEqual([t.task, t.date, t.time], want, text);
+  }
+  assert.equal(readTodo('내일배움카드 신청', base).task, '내일배움카드 신청');
 });

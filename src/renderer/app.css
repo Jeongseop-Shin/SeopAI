@@ -137,10 +137,28 @@ input[type=checkbox] { accent-color: var(--pen); width: 16px; height: 16px; marg
 .side h3.late { color: var(--seal); }
 .side ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
 .side li { border-bottom: 1px solid #c5d6d1; }
-.side label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 8px 0; cursor: pointer; line-height: 1.45; align-items: start; }
+.todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 0; line-height: 1.45; }
+.todo button { padding: 0; border-radius: 2px; }
+.todo .text { text-align: left; text-decoration: inherit; overflow-wrap: anywhere; }
+.todo .text:hover { color: var(--pen); }
+.todo .drop { width: 24px; height: 22px; font-size: 18px; line-height: 1; color: var(--ink-2); }
+.todo .drop:hover { color: var(--seal); }
+.edit form { display: grid; gap: 6px; padding: 10px 0; }
+.edit .when { display: flex; flex-wrap: wrap; gap: 6px; }
+.edit input, #add-todo input { border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); padding: 5px 8px; min-width: 0; }
+.edit .when input { flex: 1 1 106px; font-size: 13px; padding-inline: 6px; }
+.edit .when input[type=date] { flex-basis: 124px; }
+#add-todo { display: flex; gap: 2px; margin-right: -8px; }
+#add-todo input { flex: 1; }
+#add-todo button { color: var(--pen); font-weight: 600; white-space: nowrap; padding-inline: 10px; }
+#todos .empty { margin-top: 14px; }
+#undo { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding: 6px 6px 6px 14px; background: var(--ink); color: #fff; border-radius: 4px; font-size: 14px; }
+#undo button { font-weight: 600; }
+#undo button:focus-visible { outline-color: #fff; }
 .side details { margin-top: 22px; color: var(--ink-2); font-size: 14px; }
-.side details li { text-decoration: line-through; }
-.side details button { margin-left: -12px; }
+.side details .todo { text-decoration: line-through; }
+.side details .drop { text-decoration: none; }
+.side details > button { margin-left: -12px; }
 .side .empty { color: var(--ink-2); font-size: 14px; }
 
 /* ---------------------------------------------------------- 설정 */

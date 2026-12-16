@@ -70,8 +70,27 @@ const todos = {
     writeJson(paths.todosFile(), next);
     return next;
   },
-  clearDone() {
-    const next = todos.list().filter((t) => !t.done);
+  edit(id, patch) {
+    const task = String(patch.task || '').trim().slice(0, 200);
+    if (!task) throw new Error('할 일을 적어 주세요.');
+    const next = todos.list().map((t) => (t.id === id
+      ? { ...t, task, date: validDate(patch.date), time: validTime(patch.time) } : t));
+    writeJson(paths.todosFile(), next);
+    return next;
+  },
+  remove(ids) {
+    const next = todos.list().filter((t) => !ids.includes(t.id));
+    writeJson(paths.todosFile(), next);
+    return next;
+  },
+  /** 지운 것을 되돌린다. 이미 있는 것은 건너뛴다. */
+  restore(items) {
+    const next = todos.list();
+    for (const t of items) {
+      const task = String(t?.task || '').trim().slice(0, 200);
+      if (!task || typeof t.id !== 'string' || next.some((n) => n.id === t.id)) continue;
+      next.push({ id: t.id, task, date: validDate(t.date), time: validTime(t.time), done: Boolean(t.done) });
+    }
     writeJson(paths.todosFile(), next);
     return next;
   },

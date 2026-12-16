@@ -9,7 +9,7 @@ const paths = require('./paths');
 const when = require('./when');
 const ollama = require('./ollama');
 const { settings, todos, validDate, validTime } = require('./store');
-const { readCommand, readMessage } = require('./interpret');
+const { readCommand, readMessage, readTodo } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 
@@ -192,7 +192,13 @@ const api = {
   cancel: (id) => pending.delete(String(id)),
   addTodos: (items) => todos.add(Array.isArray(items) ? items : []),
   setDone: (id, done) => todos.setDone(id, done),
-  clearDone: () => todos.clearDone(),
+  writeTodo: (text) => {
+    if (!String(text || '').trim()) throw new Error('할 일을 적어 주세요.');
+    return todos.add([readTodo(text, when.today())]);
+  },
+  editTodo: (id, patch) => todos.edit(String(id), patch || {}),
+  removeTodos: (ids) => todos.remove(Array.isArray(ids) ? ids : []),
+  restoreTodos: (items) => todos.restore(Array.isArray(items) ? items : []),
   saveSettings: (patch) => settings.save(patch || {}),
   openDaou: async () => { await live.open(settings.get().daouUrl); return true; },
 };

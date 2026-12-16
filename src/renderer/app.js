@@ -217,6 +217,65 @@ function digestCard({ items, engine, timing }) {
 
 // -------------------------------------------------------------------- 할 일
 
+let editing = null; // 고치는 중인 할 일의 id
+let undoTimer = 0;
+
+function todoRow(t) {
+  const box = el('input', { type: 'checkbox', checked: t.done, ariaLabel: `끝냄: ${t.task}` });
+  box.onchange = async () => { state.todos = await seop.setDone(t.id, box.checked); paintTodos(); };
+  const text = el('button', { type: 'button', className: 'text', title: '눌러서 고치기' },
+    t.task, whenText(t) && el('small', { textContent: whenText(t) }));
+  text.onclick = () => { editing = t.id; paintTodos(); };
+  const drop = el('button', { type: 'button', className: 'drop', textContent: '×', title: '지우기', ariaLabel: `지우기: ${t.task}` });
+  drop.onclick = (event) => removeTodos([t], event);
+  return el('li', { className: 'todo' }, box, text, drop);
+}
+
+function editRow(t) {
+  const task = el('input', { type: 'text', value: t.task, maxLength: 200, ariaLabel: '할 일' });
+  const date = el('input', { type: 'date', value: t.date || '', ariaLabel: '날짜' });
+  const time = el('input', { type: 'time', value: t.time || '', ariaLabel: '시간' });
+  const error = el('p', { className: 'error', role: 'alert' });
+  const stop = () => { editing = null; paintTodos(); };
+  const cancel = el('button', { type: 'button', className: 'plain', textContent: '취소', onclick: stop });
+  const form = el('form', {}, task, el('div', { className: 'when' }, date, time), error,
+    el('div', { className: 'actions' }, el('button', { type: 'submit', className: 'pen', textContent: '저장' }), cancel));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      state.todos = await seop.editTodo(t.id, { task: task.value, date: date.value, time: time.value });
+      stop();
+    } catch (err) { error.textContent = err.message; }
+  };
+  form.onkeydown = (event) => { if (event.key === 'Escape' && !event.isComposing) stop(); };
+  queueMicrotask(() => task.focus());
+  return el('li', { className: 'edit' }, form);
+}
+
+async function removeTodos(items, event) {
+  state.todos = await seop.removeTodos(items.map((t) => t.id));
+  paintTodos();
+  $('undo-text').textContent = items.length > 1 ? `${items.length}개 지웠어요` : '지웠어요';
+  $('undo').hidden = false;
+  $('undo-go').onclick = async () => {
+    state.todos = await seop.restoreTodos(items);
+    $('undo').hidden = true;
+    paintTodos();
+  };
+  if (event.detail === 0) $('undo-go').focus(); // 키보드로 지웠을 때
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { $('undo').hidden = true; }, 8000);
+}
+
+$('add-todo').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = $('new-todo').value.trim();
+  if (!text) return;
+  $('new-todo').value = '';
+  state.todos = await seop.writeTodo(text);
+  paintTodos();
+});
+
 function paintTodos() {
   const { today } = state;
   const weekend = addDays(today, (7 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7);
@@ -227,11 +286,7 @@ function paintTodos() {
     ['그 뒤', (t) => t.date && t.date > weekend],
     ['날짜 없음', (t) => !t.date],
   ];
-  const line = (t) => {
-    const box = el('input', { type: 'checkbox', checked: t.done });
-    box.onchange = async () => { state.todos = await seop.setDone(t.id, box.checked); paintTodos(); };
-    return el('li', {}, el('label', {}, box, el('span', {}, t.task, whenText(t) && el('small', { textContent: whenText(t) }))));
-  };
+  const line = (t) => (t.id === editing ? editRow(t) : todoRow(t));
   const open = state.todos.filter((t) => !t.done)
     .sort((a, b) => `${a.date || '9'}${a.time || ''}`.localeCompare(`${b.date || '9'}${b.time || ''}`));
   const done = state.todos.filter((t) => t.done);
@@ -240,10 +295,10 @@ function paintTodos() {
     const list = open.filter(test);
     return list.length ? [el('h3', { textContent: name, className: cls || '' }), el('ul', {}, ...list.map(line))] : [];
   });
-  if (!open.length) nodes.push(el('p', { className: 'empty', textContent: '받은 메시지를 정리하면 여기에 날짜순으로 쌓여요.' }));
+  if (!open.length) nodes.push(el('p', { className: 'empty', textContent: '위에 직접 적거나, 받은 메시지를 정리하면 여기에 날짜순으로 쌓여요.' }));
   if (done.length) {
     const clear = el('button', { type: 'button', className: 'plain', textContent: '끝낸 일 지우기' });
-    clear.onclick = async () => { state.todos = await seop.clearDone(); paintTodos(); };
+    clear.onclick = (event) => removeTodos(done, event);
     const wasOpen = $('todos').querySelector('details')?.open;
     nodes.push(el('details', { open: Boolean(wasOpen) }, el('summary', { textContent: `끝낸 일 ${done.length}개` }), el('ul', {}, ...done.map(line)), clear));
   }
@@ -325,7 +380,7 @@ function paintStatus() {
 async function refresh() {
   state = await seop.state();
   paintStatus();
-  paintTodos();
+  if (!editing) paintTodos(); // 고치던 내용이 날아가지 않게 한다
 }
 
 $('open-settings').onclick = async () => {
