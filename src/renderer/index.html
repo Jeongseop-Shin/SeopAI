@@ -5,83 +5,173 @@
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'">
   <title>SeopAI</title>
-  <link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-sans-kr/400.css">
-  <link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-sans-kr/600.css">
-  <link rel="stylesheet" href="../../node_modules/@fontsource/gowun-batang/700.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <main class="desk">
-    <header class="bar">
-      <strong>SeopAI</strong>
-      <span class="status" id="status"></span>
-      <button type="button" class="plain" id="open-settings">설정</button>
-    </header>
+  <nav class="rail" aria-label="메뉴">
+    <div class="logo" aria-hidden="true"></div>
+    <button type="button" data-page="home" aria-current="page">오늘</button>
+    <button type="button" data-page="calendar">달력</button>
+    <button type="button" data-page="slips">신청함</button>
+    <span class="grow"></span>
+    <button type="button" data-page="settings">설정</button>
+  </nav>
 
-    <section class="log" id="log" aria-live="polite" aria-label="대화">
-      <div class="blank" id="blank">
-        <h1 id="blank-date"></h1>
-        <p>시킬 일을 적거나, 받은 메시지를 붙여넣으세요.</p>
-        <div class="tries">
-          <button type="button" data-try="ask">금요일 3시 6명 회의실 잡아줘</button>
-          <button type="button" data-try="ask">다음 주 목요일 오후 반차</button>
-          <button type="button" data-try="digest">받은 메시지에서 할 일 뽑기</button>
+  <main class="pages">
+    <section class="page home" id="page-home">
+      <div class="scene" id="scene">
+        <div class="scene-text">
+          <h1 id="scene-date"></h1>
+          <p id="scene-brief"></p>
         </div>
+        <div class="events" id="events"></div>
+      </div>
+      <div class="home-body">
+      <div class="week">
+        <button type="button" class="turn" id="week-prev" aria-label="지난주">‹</button>
+        <div class="days" id="week"></div>
+        <button type="button" class="turn" id="week-next" aria-label="다음 주">›</button>
+      </div>
+      <div class="under">
+        <div class="list">
+          <header>
+            <h2 id="list-title">할 일</h2>
+            <button type="button" class="plain" id="list-all" hidden>전체 보기</button>
+          </header>
+          <form class="add" id="add-todo">
+            <input type="text" id="new-todo" maxlength="200" aria-label="할 일 추가">
+            <button type="submit" class="go">추가</button>
+          </form>
+          <div id="todos"></div>
+        </div>
+        <div class="beside">
+          <h2>바로 시키기</h2>
+          <div class="quick">
+            <button type="button" data-quick="room"><b>회의실 잡기</b><span>빈 신청서를 열어요</span></button>
+            <button type="button" data-quick="leave"><b>휴가 쓰기</b><span>연차, 반차, 병가</span></button>
+            <button type="button" data-quick="digest"><b>메시지 정리</b><span>할 일과 날짜를 뽑아요</span></button>
+          </div>
+          <h2>최근 신청</h2>
+          <div id="recent"></div>
+        </div>
+      </div>
       </div>
     </section>
 
+    <section class="page calendar" id="page-calendar" hidden>
+      <header class="page-head">
+        <h1 id="month-title"></h1>
+        <button type="button" class="turn" id="month-prev" aria-label="지난달">‹</button>
+        <button type="button" class="turn" id="month-next" aria-label="다음 달">›</button>
+        <button type="button" class="plain" id="month-today">오늘로</button>
+      </header>
+      <div class="month-wrap">
+        <div class="month" id="month"></div>
+        <aside class="day-panel">
+          <h2 id="day-title"></h2>
+          <form class="add" id="add-day">
+            <input type="text" id="new-day" maxlength="200" placeholder="이 날 할 일" aria-label="이 날 할 일 추가">
+            <button type="submit" class="go">추가</button>
+          </form>
+          <div id="day-list"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="page slips" id="page-slips" hidden>
+      <header class="page-head"><h1>신청함</h1></header>
+      <p class="lead">도장을 찍은 신청서가 여기에 남아요.</p>
+      <div id="slips"></div>
+    </section>
+
+    <section class="page settings" id="page-settings" hidden>
+      <header class="page-head"><h1>설정</h1></header>
+      <form id="settings-form">
+        <fieldset>
+          <legend>하루</legend>
+          <div class="pair">
+            <label>출근 <input type="time" id="set-start" required></label>
+            <label>퇴근 <input type="time" id="set-end" required></label>
+          </div>
+          <label>화면 밝기
+            <select id="set-look">
+              <option value="auto">시간에 맞춰 바꾸기</option>
+              <option value="light">항상 밝게</option>
+              <option value="dark">항상 어둡게</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>비서</legend>
+          <label>로컬 모델
+            <select id="set-model"></select>
+            <small id="model-help"></small>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>다우오피스</legend>
+          <label class="check">
+            <input type="checkbox" id="set-practice">
+            <span>연습 모드<small>가짜 회의실로 시험해요. 다우오피스에는 아무것도 보내지 않아요.</small></span>
+          </label>
+          <label>주소
+            <input type="text" id="set-url" placeholder="https://회사이름.daouoffice.com" spellcheck="false">
+          </label>
+          <button type="button" class="plain" id="open-daou">다우오피스 열기</button>
+        </fieldset>
+        <fieldset>
+          <legend>도장</legend>
+          <div class="seal-set">
+            <label>새길 글자 (4자까지)
+              <input type="text" id="set-seal" maxlength="4">
+            </label>
+            <span class="seal" id="seal-preview" aria-hidden="true"></span>
+          </div>
+        </fieldset>
+        <div class="save">
+          <button type="submit" class="go">저장</button>
+          <p class="error" id="settings-error" role="alert"></p>
+        </div>
+      </form>
+    </section>
+
+    <div class="toast" id="toast" role="status" hidden>
+      <span id="toast-text"></span><button type="button" id="toast-undo">되돌리기</button>
+    </div>
+  </main>
+
+  <aside class="chat" aria-label="비서">
+    <header>
+      <h2>비서</h2>
+      <span class="status" id="status"></span>
+    </header>
+    <div class="log" id="log" aria-live="polite">
+      <div class="hello" id="hello">
+        <p>시킬 일을 적거나, 받은 메시지를 붙여넣으세요.</p>
+        <button type="button" data-try="ask">금요일 3시 6명 회의실 잡아줘</button>
+        <button type="button" data-try="ask">다음 주 목요일 오후 반차</button>
+        <button type="button" data-try="ask">할 일에 내일 10시 주간 보고 추가해줘</button>
+      </div>
+    </div>
     <form class="composer" id="composer">
       <div class="modes" role="radiogroup" aria-label="입력 방식">
         <label><input type="radio" name="mode" value="ask" checked><span>시키기</span></label>
         <label><input type="radio" name="mode" value="digest"><span>메시지 정리</span></label>
-        <label class="received" id="received-wrap" hidden>받은 날
-          <input type="date" id="received">
-        </label>
       </div>
+      <label class="received" id="received-wrap" hidden>메시지 받은 날 <input type="date" id="received"></label>
       <div class="entry">
         <textarea id="input" rows="1" aria-label="입력"></textarea>
-        <button type="submit" class="pen" id="send">보내기</button>
+        <button type="submit" class="go" id="send">보내기</button>
       </div>
     </form>
-  </main>
-
-  <aside class="side" aria-label="할 일">
-    <h2>할 일</h2>
-    <form id="add-todo">
-      <input type="text" id="new-todo" maxlength="200" placeholder="금요일까지 견적서 보내기" aria-label="할 일 추가">
-      <button type="submit" class="plain">추가</button>
-    </form>
-    <div id="todos"></div>
-    <div id="undo" role="status" hidden><span id="undo-text"></span><button type="button" id="undo-go">되돌리기</button></div>
   </aside>
 
-  <dialog id="settings">
-    <form id="settings-form">
-      <h2>설정</h2>
-      <label class="check">
-        <input type="checkbox" id="set-practice">
-        <span>연습 모드<small>가짜 회의실로 시험해요. 다우오피스에는 아무것도 보내지 않아요.</small></span>
-      </label>
-      <label>다우오피스 주소
-        <input type="text" id="set-url" placeholder="https://회사이름.daouoffice.com" spellcheck="false">
-      </label>
-      <label>로컬 모델
-        <select id="set-model"></select>
-        <small id="model-help"></small>
-      </label>
-      <label>도장에 새길 글자
-        <input type="text" id="set-seal" maxlength="4">
-      </label>
-      <p class="error" id="settings-error" role="alert"></p>
-      <div class="actions">
-        <button type="button" class="plain" id="open-daou">다우오피스 열기</button>
-        <span class="grow"></span>
-        <button type="button" class="plain" id="settings-close">닫기</button>
-        <button type="submit" class="pen">저장</button>
-      </div>
-    </form>
-  </dialog>
-
-  <script src="app.js"></script>
+  <script src="js/dom.js"></script>
+  <script src="js/scene.js"></script>
+  <script src="js/todos.js"></script>
+  <script src="js/calendar.js"></script>
+  <script src="js/slips.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

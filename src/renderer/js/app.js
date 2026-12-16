@@ -1,0 +1,105 @@
+'use strict';
+/* 화면 전환, 설정, 시계. */
+const pageNow = () => document.querySelector('.rail [aria-current]').dataset.page;
+
+function paintLists() {
+  paintWeek();
+  paintTodos();
+  paintCalendar();
+}
+/** 바뀐 값으로 전체를 다시 그린다. 고치는 중이면 입력하던 내용을 지키려고 목록은 건너뛴다. */
+function paint() {
+  if (!editing) paintLists();
+  paintSlips();
+  scene.update();
+}
+
+async function refresh() {
+  const before = S.today;
+  Object.assign(S, await seop.state());
+  const { model, settings } = S;
+  const brain = model.current || (model.running ? '모델 없음' : 'Ollama 꺼짐');
+  $('status').textContent = settings.practice ? `${brain}, 연습 모드` : brain;
+  $('status').title = model.current ? '내 PC의 로컬 모델로 읽어요' : '모델 없이 규칙으로만 읽어요';
+  $('status').classList.toggle('off', !model.current);
+  if (S.today !== before) $('received').value = S.today; // 켜 둔 채로 날이 바뀐 경우
+  look();
+  scene.draw();
+  paint();
+}
+
+let lookNow = '';
+function look() {
+  const want = S.settings.look === 'auto' ? (scene.isNight() ? 'dark' : 'light') : S.settings.look;
+  if (want === lookNow) return;
+  lookNow = want;
+  document.documentElement.dataset.look = want;
+  seop.setLook(want);
+}
+
+function openPage(name) {
+  editing = null;
+  document.querySelectorAll('.rail [data-page]').forEach((b) => {
+    if (b.dataset.page === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== `page-${name}`; });
+  if (name === 'settings') fillSettings();
+  else paint();
+  if (name === 'home') scene.draw();
+}
+document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () => openPage(b.dataset.page); });
+
+// -------------------------------------------------------------------- 설정
+
+async function fillSettings() {
+  await refresh();
+  const { settings, model } = S;
+  $('set-start').value = settings.workStart;
+  $('set-end').value = settings.workEnd;
+  $('set-look').value = settings.look;
+  $('set-practice').checked = settings.practice;
+  $('set-url').value = settings.daouUrl;
+  $('set-seal').value = settings.seal;
+  $('seal-preview').textContent = sealText(settings.seal);
+  $('set-model').replaceChildren(...(model.list.length
+    ? model.list.map((m) => el('option', { value: m, textContent: m, selected: m === model.current }))
+    : [el('option', { value: '', textContent: model.running ? '설치된 로컬 모델이 없어요' : 'Ollama가 꺼져 있어요' })]));
+  $('set-model').disabled = !model.list.length;
+  $('model-help').textContent = model.running ? '메시지가 밖으로 나가지 않게 클라우드 모델은 목록에서 뺐어요.' : 'Ollama를 켜고 설정을 다시 열면 목록이 나와요.';
+  $('settings-error').textContent = '';
+}
+$('set-seal').addEventListener('input', () => { $('seal-preview').textContent = sealText($('set-seal').value.trim() || '확인'); });
+$('open-daou').onclick = async () => {
+  $('settings-error').textContent = '';
+  try { await seop.openDaou(); } catch (err) { $('settings-error').textContent = err.message; }
+};
+$('settings-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('settings-error').textContent = '';
+  const patch = {
+    workStart: $('set-start').value, workEnd: $('set-end').value, look: $('set-look').value,
+    practice: $('set-practice').checked, daouUrl: $('set-url').value, seal: $('set-seal').value,
+  };
+  if (!$('set-model').disabled) patch.model = $('set-model').value;
+  try {
+    await seop.saveSettings(patch);
+    await fillSettings();
+    toast('저장했어요');
+  } catch (err) {
+    $('settings-error').textContent = err.message;
+  }
+});
+
+// -------------------------------------------------------------------- 시작
+
+seop.onFocusInput(() => { $('input').focus(); refresh(); });
+setInterval(() => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (today !== S.today) refresh();
+  else { look(); if (pageNow() === 'home') scene.draw(); }
+}, 30000);
+
+setMode('ask');
+refresh().then(() => $('input').focus());

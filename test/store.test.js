@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 process.env.SEOPAI_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'seopai-'));
-const { todos } = require('../src/main/store');
+const { todos, slips, settings } = require('../src/main/store');
 test.after(() => fs.rmSync(process.env.SEOPAI_HOME, { recursive: true, force: true }));
 
 test('할 일 추가, 수정, 삭제, 되돌리기', () => {
@@ -17,4 +17,18 @@ test('할 일 추가, 수정, 삭제, 되돌리기', () => {
   assert.deepEqual(todos.remove([a.id]).map((t) => t.id), [b.id]);
   assert.deepEqual(todos.restore([gone, gone, b]).find((t) => t.id === a.id), gone);
   assert.equal(todos.list().length, 2);
+});
+
+test('연습 신청서는 마무리로 바꿀 수 없다', () => {
+  const [practice] = slips.add({ type: 'room', fields: {}, status: 'practice' });
+  const [handed] = slips.add({ type: 'leave', fields: {}, status: 'handed' });
+  slips.setDone(practice.id, true);
+  const list = slips.setDone(handed.id, true);
+  assert.deepEqual(list.map((s) => s.status), ['done', 'practice']);
+  assert.equal(slips.remove(handed.id).length, 1);
+});
+
+test('근무 시간 설정', () => {
+  assert.equal(settings.save({ workStart: '10:00', workEnd: '19:00' }).workEnd, '19:00');
+  assert.throws(() => settings.save({ workEnd: '08:00' }));
 });

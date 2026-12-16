@@ -8,7 +8,7 @@ const {
 const paths = require('./paths');
 const when = require('./when');
 const ollama = require('./ollama');
-const { settings, todos, validDate, validTime } = require('./store');
+const { settings, todos, slips, validDate, validTime } = require('./store');
 const { readCommand, readMessage, readTodo } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
@@ -19,6 +19,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 const HOTKEY = 'Control+Shift+Space';
 const ICON = path.join(__dirname, '../../assets/icon.png');
+const TITLE_BAR = {
+  light: { color: '#ffffff', symbolColor: '#1c2046' },
+  dark: { color: '#1b1e42', symbolColor: '#eceefb' },
+};
 let win = null;
 let tray = null;
 let quitting = false;
@@ -27,14 +31,17 @@ let quitting = false;
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1080,
-    height: 760,
-    minWidth: 720,
-    minHeight: 520,
+    width: 1280,
+    height: 860,
+    minWidth: 1000,
+    minHeight: 640,
     title: 'SeopAI',
     icon: ICON,
-    backgroundColor: '#f3f7f6',
+    backgroundColor: '#171a38',
     autoHideMenuBar: true,
+    // 하늘이 창 꼭대기까지 이어지도록 제목 줄을 없애고, 창 버튼만 남긴다.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { ...TITLE_BAR.light, height: 44 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -101,21 +108,38 @@ const UNSUPPORTED = {
   ask: '조회는 아직 못 해요. 다우오피스에서 확인해 주세요.',
   mail: '메일은 아직 연결 전이에요. IT팀 승인이 나면 붙일 수 있어요.',
   teams: 'Teams는 아직 연결 전이에요. IT팀 승인이 나면 붙일 수 있어요.',
-  other: '아직 회의실 예약과 휴가 신청만 할 수 있어요. 받은 메시지는 "메시지 정리"로 바꿔서 붙여넣으세요.',
+  other: '회의실 예약, 휴가 신청, 할 일 추가를 할 수 있어요. 받은 메시지는 "메시지 정리"로 바꿔서 붙여넣으세요.',
 };
 
 async function ask(text) {
   const base = when.today();
   const read = await readCommand(text, { base, ask: await asker() });
+  if (read.intent === 'todo') {
+    return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
+  }
   if (read.unsupported === 'connect' || read.intent === 'other') {
     return { kind: 'text', text: UNSUPPORTED[read.intent] };
   }
   if (read.unsupported) return { kind: 'text', text: UNSUPPORTED[read.unsupported], openDaou: true };
 
+  return { kind: 'slip', slip: openSlip(read.intent, read.fields, read.notes) };
+}
+
+function openSlip(type, fields, notes = []) {
   const id = randomUUID();
-  const slip = { id, type: read.intent, fields: read.fields, notes: read.notes, practice: settings.get().practice };
-  pending.set(id, { type: read.intent });
-  return { kind: 'slip', slip };
+  pending.set(id, { type });
+  return { id, type, fields, notes, practice: settings.get().practice };
+}
+
+/** 버튼으로 바로 여는 빈 신청서. 회의실은 다음 정각부터 한 시간으로 채워 둔다. */
+function blankSlip(type) {
+  const date = when.today();
+  if (type === 'leave') return openSlip('leave', { date: '', endDate: '', type: '연차', reason: '' });
+  if (type !== 'room') throw new Error('없는 신청서예요.');
+  const hour = new Date().getHours() + 1;
+  return openSlip('room', hour < 23
+    ? { date, start: when.toHhmm(hour * 60), end: when.toHhmm(hour * 60 + 60), people: '', title: '' }
+    : { date: when.addDays(date, 1), start: '10:00', end: '11:00', people: '', title: '' });
 }
 
 function checkRoom(f) {
@@ -159,29 +183,33 @@ async function approve(id, fields) {
     if (cfg.practice) {
       practice.book(f);
       pending.delete(id);
+      slips.add({ type: 'room', fields: f, status: 'practice' });
       return { text: `연습으로 ${f.room}를 ${line}에 잡았어요. 실제 예약은 아니에요.` };
     }
     clipboard.writeText([f.title || '회의', line, f.people && `${f.people}명`, f.room].filter(Boolean).join('\n'));
     await live.open(cfg.daouUrl);
     pending.delete(id);
+    slips.add({ type: 'room', fields: f, status: 'handed' });
     return { text: '다우오피스를 열고 내용을 복사해 뒀어요. 예약은 아직 안 됐으니 그 화면에서 마무리해 주세요.' };
   }
 
   const f = checkLeave(fields);
   if (cfg.practice) {
     pending.delete(id);
+    slips.add({ type: 'leave', fields: f, status: 'practice' });
     return { text: `연습으로 ${spanText(f)} ${f.type} 신청서를 썼어요. 실제로 올라가지 않았어요.` };
   }
   clipboard.writeText([`${f.type} 신청`, spanText(f), f.reason].filter(Boolean).join('\n'));
   await live.open(cfg.daouUrl);
   pending.delete(id);
+  slips.add({ type: 'leave', fields: f, status: 'handed' });
   return { text: '다우오피스를 열고 내용을 복사해 뒀어요. 아직 상신 전이니 그 화면에서 직접 올려 주세요.' };
 }
 
 // 화면에서 부를 수 있는 일은 아래가 전부다.
 const api = {
   state: async () => ({
-    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(),
+    today: when.today(), settings: settings.get(), todos: todos.list(), slips: slips.list(), model: await modelState(),
   }),
   ask: (text) => ask(String(text).slice(0, 2000)),
   digest: async (text, received) => readMessage(String(text).slice(0, 20000), {
@@ -189,16 +217,25 @@ const api = {
   }),
   rooms: (fields) => practice.rooms(checkRoom(fields)),
   approve: (id, fields) => approve(String(id), fields || {}),
+  blankSlip: (type) => blankSlip(type),
   cancel: (id) => pending.delete(String(id)),
   addTodos: (items) => todos.add(Array.isArray(items) ? items : []),
   setDone: (id, done) => todos.setDone(id, done),
-  writeTodo: (text) => {
+  /** 달력에서 날짜를 고르고 적으면 글에 날짜가 없을 때 그 날로 넣는다. */
+  writeTodo: (text, date) => {
     if (!String(text || '').trim()) throw new Error('할 일을 적어 주세요.');
-    return todos.add([readTodo(text, when.today())]);
+    const todo = readTodo(text, when.today());
+    const written = when.findDates(String(text), when.today()).length > 0;
+    return todos.add([written ? todo : { ...todo, date: validDate(date) || todo.date }]);
   },
   editTodo: (id, patch) => todos.edit(String(id), patch || {}),
   removeTodos: (ids) => todos.remove(Array.isArray(ids) ? ids : []),
   restoreTodos: (items) => todos.restore(Array.isArray(items) ? items : []),
+  setSlipDone: (id, done) => slips.setDone(String(id), done),
+  removeSlip: (id) => slips.remove(String(id)),
+  setLook: (look) => {
+    if (TITLE_BAR[look]) win.setTitleBarOverlay?.(TITLE_BAR[look]);
+  },
   saveSettings: (patch) => settings.save(patch || {}),
   openDaou: async () => { await live.open(settings.get().daouUrl); return true; },
 };

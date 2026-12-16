@@ -23,7 +23,9 @@ function writeJson(file, data) {
   fs.renameSync(tmp, file);
 }
 
-const DEFAULTS = { practice: true, daouUrl: '', model: '', seal: '확인' };
+const DEFAULTS = {
+  practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00', look: 'auto',
+};
 
 function cleanUrl(value) {
   const text = String(value || '').trim();
@@ -44,6 +46,10 @@ const settings = {
     }
     if ('model' in patch) next.model = String(patch.model || '');
     if ('seal' in patch) next.seal = String(patch.seal || '').trim().slice(0, 4) || DEFAULTS.seal;
+    if ('workStart' in patch) next.workStart = validTime(patch.workStart) || DEFAULTS.workStart;
+    if ('workEnd' in patch) next.workEnd = validTime(patch.workEnd) || DEFAULTS.workEnd;
+    if (next.workEnd <= next.workStart) throw new Error('퇴근 시간이 출근 시간보다 늦어야 해요.');
+    if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     if (!next.practice && !next.daouUrl) throw new Error('실제로 쓰려면 다우오피스 주소가 필요해요.');
     writeJson(paths.settingsFile(), next);
     return next;
@@ -96,4 +102,27 @@ const todos = {
   },
 };
 
-module.exports = { settings, todos, validDate, validTime };
+/**
+ * 도장을 찍은 신청서 기록.
+ * status: practice(연습), handed(다우오피스로 넘김, 마무리는 사람이), done(마무리했다고 표시함)
+ */
+const slips = {
+  list: () => readJson(paths.slipsFile(), []),
+  add(slip) {
+    const next = [{ id: randomUUID(), at: new Date().toISOString(), ...slip }, ...slips.list()].slice(0, 300);
+    writeJson(paths.slipsFile(), next);
+    return next;
+  },
+  setDone(id, done) {
+    const next = slips.list().map((s) => (s.id === id && s.status !== 'practice' ? { ...s, status: done ? 'done' : 'handed' } : s));
+    writeJson(paths.slipsFile(), next);
+    return next;
+  },
+  remove(id) {
+    const next = slips.list().filter((s) => s.id !== id);
+    writeJson(paths.slipsFile(), next);
+    return next;
+  },
+};
+
+module.exports = { settings, todos, slips, validDate, validTime };

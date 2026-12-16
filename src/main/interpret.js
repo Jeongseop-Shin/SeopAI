@@ -13,6 +13,14 @@ const INTENTS = {
   mail: /메일/,
   teams: /팀즈|teams/i,
 };
+/** "할 일에 내일 3시 치과 추가해줘" -> "내일 3시 치과". 할 일을 적어 달라는 말이 아니면 null */
+function todoRequest(text) {
+  const src = String(text).trim();
+  const body = src.match(/^할\s?일(?:\s*목록)?(?:에|로|:)?\s+(.+?)\s*(?:좀\s*)?(?:추가|등록|넣어|적어|써)\s?(?:해)?\s?(?:줘|주세요|놔|둬)?[.!]?$/)
+    || src.match(/^(.+?)(?:을|를)?\s+할\s?일(?:\s*목록)?(?:에|로)\s*(?:좀\s*)?(?:추가|등록|넣어|적어|써)\s?(?:해)?\s?(?:줘|주세요|놔|둬)?[.!]?$/);
+  return body ? body[1].trim() : null;
+}
+
 const CHANGE = /취소|변경|옮겨|옮기|바꿔|미뤄|삭제/;
 const ASK = /며칠|몇\s*(?:일|개).{0,6}(?:남|있)|남았|남은|얼마나/;
 
@@ -49,6 +57,9 @@ reason: 휴가 사유. 요청에 있을 때만 적는다.
 
 /** @param ask 로컬 모델 호출 함수. 모델을 안 쓰면 null */
 async function readCommand(text, { base, ask }) {
+  const todo = todoRequest(text);
+  if (todo) return { intent: 'todo', todo: readTodo(todo, base) };
+
   const src = when.normalize(text);
   const hits = Object.keys(INTENTS).filter((k) => INTENTS[k].test(src));
   const notes = [];

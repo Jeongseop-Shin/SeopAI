@@ -108,3 +108,11 @@ test('직접 쓴 할 일에서 날짜와 시간을 나눈다', () => {
   }
   assert.equal(readTodo('내일배움카드 신청', base).task, '내일배움카드 신청');
 });
+
+test('채팅으로 할 일을 추가한다', async () => {
+  const todo = async (t) => (await cmd(t)).todo;
+  assert.deepEqual(await todo('할 일에 내일 3시 치과 추가해줘'), { task: '치과', date: '2026-12-17', time: '15:00' });
+  assert.deepEqual(await todo('견적서 보내기를 할일에 넣어줘'), { task: '견적서 보내기', date: null, time: null });
+  assert.equal((await cmd('금요일 3시 회의실 잡아줘')).intent, 'room');
+  assert.equal(await todo('할 일이 너무 많아'), undefined);
+});

@@ -1,8 +1,8 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel',
-  'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'saveSettings', 'openDaou'];
+const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel', 'blankSlip',
+  'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'setSlipDone', 'removeSlip', 'setLook', 'saveSettings', 'openDaou'];
 
 const api = Object.fromEntries(NAMES.map((name) => [name, async (...args) => {
   const { value, error } = await ipcRenderer.invoke(name, ...args);
