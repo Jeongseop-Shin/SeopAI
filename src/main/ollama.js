@@ -18,10 +18,10 @@ async function models() {
 }
 
 /**
- * 답에서 첫 번째 JSON 객체만 꺼낸다.
+ * 첫 번째 JSON 객체가 다 나왔으면 그 글자들을, 아직이면 null을 준다.
  * 일부 모델은 JSON을 다 쓰고도 엉뚱한 글을 이어 붙이므로, 괄호 짝이 맞는 곳에서 끊는다.
  */
-function pickJson(text) {
+function firstObject(text) {
   const from = text.indexOf('{');
   let depth = 0;
   let quoted = false;
@@ -34,10 +34,36 @@ function pickJson(text) {
     else if (c === '{') depth += 1;
     else if (c === '}') {
       depth -= 1;
-      if (depth === 0) return JSON.parse(text.slice(from, i + 1));
+      if (depth === 0) return text.slice(from, i + 1);
     }
   }
-  throw new Error('모델이 JSON을 주지 않았어요.');
+  return null;
+}
+
+function pickJson(text) {
+  const json = firstObject(text);
+  if (!json) throw new Error('모델이 JSON을 주지 않았어요.');
+  return JSON.parse(json);
+}
+
+/** 답을 나오는 대로 읽다가 JSON이 끝나면 바로 멈춘다. 연결을 끊으면 Ollama도 생성을 멈춘다. */
+async function readUntilJson(res, onFirst) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let content = '';
+  for await (const chunk of res.body) { // 도중에 return하면 연결이 닫힌다
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines.filter(Boolean)) {
+      const part = JSON.parse(line);
+      if (part.error) throw new Error(part.error);
+      onFirst();
+      content += part.message?.content || '';
+    }
+    if (firstObject(content)) break;
+  }
+  return pickJson(content);
 }
 
 /** 답하기 전에 길게 생각하는 모델인지. 알 수 없으면 아니라고 본다. */
@@ -56,19 +82,23 @@ async function canThink(model) {
   }
 }
 
-async function askJson({ model, system, user, schema, timeout = 90000 }) {
+/** @param onTiming 걸린 시간을 받을 함수. { total, first } 초 단위 */
+async function askJson({ model, system, user, schema, timeout = 90000, onTiming = () => {} }) {
   // 목록에 없는 모델(클라우드 모델 포함)로는 아무것도 보내지 않는다.
   if (!(await models()).includes(model)) throw new Error('설치된 로컬 모델이 아니에요.');
+  const think = await canThink(model);
+  const began = Date.now();
+  let first = 0;
   const res = await fetch(`${BASE}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     signal: AbortSignal.timeout(timeout),
     body: JSON.stringify({
       model,
-      stream: false,
+      stream: true,
       format: schema,
       // 짧게 뽑아내는 일이라 생각 과정은 끈다. 켜 두면 몇 배로 느려진다.
-      ...((await canThink(model)) && { think: false }),
+      ...(think && { think: false }),
       options: {
         temperature: 0,
         num_predict: 2048, // 답을 끝내지 못하고 계속 쓰는 경우를 막는다
@@ -78,8 +108,9 @@ async function askJson({ model, system, user, schema, timeout = 90000 }) {
     }),
   });
   if (!res.ok) throw new Error(`Ollama 응답 ${res.status}`);
-  const data = await res.json();
-  return pickJson(data.message?.content || '');
+  const out = await readUntilJson(res, () => { first ||= Date.now(); });
+  onTiming({ total: (Date.now() - began) / 1000, first: (first - began) / 1000 });
+  return out;
 }
 
 module.exports = { models, askJson, pickJson };

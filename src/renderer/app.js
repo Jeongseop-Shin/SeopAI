@@ -190,7 +190,10 @@ const ENGINE_NOTE = {
 };
 const whenText = (item) => (item.date ? shortDate(item.date) : '') + (item.time ? ` ${item.time}` : '');
 
-function digestCard({ items, engine }) {
+/** 첫 글자까지 오래 걸리면 모델을 불러오는 시간이고, 그 뒤가 길면 답을 쓰는 속도가 느린 것이다. */
+const timingText = (t) => (t ? ` ${t.total.toFixed(1)}초 걸렸어요 (첫 글자까지 ${t.first.toFixed(1)}초).` : '');
+
+function digestCard({ items, engine, timing }) {
   const boxes = items.map((item) => el('input', { type: 'checkbox', checked: true }));
   const add = el('button', { type: 'button', className: 'pen', textContent: '할 일에 추가' });
   const card = el('article', { className: 'found' },
@@ -198,7 +201,7 @@ function digestCard({ items, engine }) {
       el('span', { textContent: item.task }),
       whenText(item) ? el('time', { textContent: whenText(item) }) : el('span', { className: 'none', textContent: '날짜 없음' }))))),
     el('div', { className: 'slip-foot' },
-      el('small', { textContent: ENGINE_NOTE[engine] }),
+      el('small', { textContent: ENGINE_NOTE[engine] + timingText(timing) }),
       add));
   add.onclick = async () => {
     const picked = items.filter((_, i) => boxes[i].checked);
@@ -272,6 +275,12 @@ async function submit() {
   $('send').disabled = true;
   const waiting = el('p', { className: 'reply waiting', textContent: digest ? '메시지를 읽고 있어요.' : '정리하고 있어요.' });
   say(mine(text), waiting);
+  const base = waiting.textContent;
+  const began = Date.now();
+  const clock = setInterval(() => {
+    const sec = Math.round((Date.now() - began) / 1000);
+    waiting.textContent = `${base} ${sec}초${sec >= 5 && state.model.current ? '. 처음에는 모델을 불러오느라 더 걸려요.' : ''}`;
+  }, 1000);
   let node;
   try {
     if (digest) {
@@ -285,6 +294,7 @@ async function submit() {
   } catch (err) {
     node = reply(err.message);
   }
+  clearInterval(clock);
   waiting.remove();
   say(node);
   $('send').disabled = false;

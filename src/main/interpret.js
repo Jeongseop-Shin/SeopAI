@@ -150,12 +150,14 @@ function digestByRule(text, base) {
 async function readMessage(text, { base, ask }) {
   let raw = null;
   let engine = 'rule';
+  let timing = null;
   if (ask) {
     try {
       const out = await ask({
         system: DIGEST_SYSTEM,
         user: `<메시지>\n${text}\n</메시지>`,
         schema: DIGEST_SCHEMA,
+        onTiming: (t) => { timing = t; },
       });
       if (Array.isArray(out.items)) {
         const squash = (s) => String(s || '').replace(/\s+/g, '');
@@ -175,7 +177,7 @@ async function readMessage(text, { base, ask }) {
     date: when.parseDates(dueText, base)?.end || null,
     time: when.parseTimes(dueText)?.start || null,
   }));
-  return { items, engine };
+  return { items, engine, timing };
 }
 
 module.exports = { readCommand, readMessage };

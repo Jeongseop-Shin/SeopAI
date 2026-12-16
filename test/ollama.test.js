@@ -5,6 +5,16 @@ const http = require('node:http');
 
 const sent = [];
 let answer = '';
+let endless = false;
+let stopped = null;
+/** Ollama처럼 몇 글자씩 나눠 보낸다. endless면 답이 끝나도 계속 쓴다. */
+function stream(res) {
+  const line = (content) => `${JSON.stringify({ message: { content } })}\n`;
+  for (let i = 0; i < answer.length; i += 3) res.write(line(answer.slice(i, i + 3)));
+  if (!endless) { res.end(`${JSON.stringify({ done: true, message: { content: '' } })}\n`); return; }
+  const timer = setInterval(() => res.write(line('군더더기 ')), 5);
+  stopped = new Promise((done) => { res.on('close', () => { clearInterval(timer); done(); }); });
+}
 const server = http.createServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; }).on('end', () => {
@@ -12,9 +22,12 @@ const server = http.createServer((req, res) => {
     const reply = {
       '/api/tags': { models: [{ name: 'qwen3.5:9b' }, { name: 'qwen2.5:7b' }, { name: 'big:cloud' }, { name: 'far', remote_host: 'https://example.com' }] },
       '/api/show': { capabilities: json.model === 'qwen3.5:9b' ? ['completion', 'thinking'] : ['completion'] },
-      '/api/chat': { message: { content: answer } },
     }[req.url];
-    if (req.url === '/api/chat') sent.push(json);
+    if (req.url === '/api/chat') {
+      sent.push(json);
+      stream(res);
+      return;
+    }
     res.end(JSON.stringify(reply));
   });
 });
@@ -35,6 +48,17 @@ test('생각하는 모델에만 생각을 끄라고 보낸다', async () => {
   assert.equal(sent.at(-1).think, false);
   await ollama.askJson(job('qwen2.5:7b'));
   assert.equal('think' in sent.at(-1), false);
+});
+
+test('JSON이 끝나면 기다리지 않고 생성을 멈춘다', { timeout: 3000 }, async () => {
+  answer = '{"items":[{"task":"한글 } 할 일","due_text":""}]}';
+  endless = true;
+  let timing = null;
+  const out = await ollama.askJson({ ...job('qwen3.5:9b'), onTiming: (t) => { timing = t; } });
+  assert.equal(out.items[0].task, '한글 } 할 일');
+  assert.ok(timing.total >= timing.first && timing.first >= 0);
+  await stopped; // 서버 쪽 연결도 닫혀야 GPU가 쉰다
+  endless = false;
 });
 
 test('클라우드 모델은 목록에 없고 보내지도 않는다', async () => {
