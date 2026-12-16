@@ -77,7 +77,7 @@ function unitOf(f, work, dayMin) {
 
 /**
  * 실제로 신청될 내용. 신청할 수 없으면 오류를 던진다.
- * @param type { name, unit, dayMin, remain } 고른 휴가 종류. remain은 남은 분, 모르면 null
+ * @param type { name, unit, dayMin, remain, until } 고른 휴가 종류. remain은 남은 분(모르면 null), until은 그걸 쓸 수 있는 마지막 날
  * @param off 쉬는 날 Set
  * @param taken 이미 낸 휴가 [{ title, startDate, endDate }]
  */
@@ -93,12 +93,18 @@ function planLeave(f, work, { type, off, taken, today }) {
   const warn = [];
   if (unit === 'DETAIL') warn.push(`회사 신청 단위가 ${timeoff.hoursText(type.dayMin / parts)}이라 다우오피스에서 안 받을 수 있어요.`);
   if (holidays.length) warn.push(`${holidays.map((d) => when.formatDate(d)).join(', ')}은 쉬는 날이라 뺐어요.`);
-  // 내년 날짜는 내년 연차에서 나가므로 지금 남은 것과 비교하지 않는다.
-  const thisYear = days.filter((d) => d.slice(0, 4) === today.slice(0, 4)).length * minutes;
-  if (type.remain != null && thisYear > type.remain) warn.push(`남은 ${type.name}(${durationText(type.remain, type.dayMin)})보다 많아요.`);
+  // 내년 날짜는 내년 연차에서 나가므로 지금 남은 것에서 빼지 않는다.
+  const until = type.until || `${today.slice(0, 4)}-12-31`;
+  const now = days.filter((d) => d <= until).length;
+  const left = type.remain == null ? null : type.remain - now * minutes;
+  if (left != null && now && left < 0) warn.push(`남은 ${type.name}(${durationText(type.remain, type.dayMin)})보다 많아요.`);
   const same = taken.find((t) => days.some((d) => t.startDate <= d && d <= t.endDate));
   if (same) warn.push(`${when.formatDate(days.find((d) => same.startDate <= d && d <= same.endDate))}에 이미 낸 휴가가 있어요.`);
-  return { days, unit, minutes: total, total: durationText(total, type.dayMin), warn };
+  return {
+    days, unit, minutes: total, total: durationText(total, type.dayMin), warn,
+    left: left == null || left < 0 ? '' : durationText(left, type.dayMin), // 이걸 내면 남는 양
+    now: now > 0, later: now < days.length, // 지금 연차에서 나가는 날, 다음 연차에서 나가는 날이 있는지
+  };
 }
 
 /** 결재 문서의 상태를 신청함 상태로. 모르는 상태는 null */

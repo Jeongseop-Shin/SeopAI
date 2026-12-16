@@ -179,6 +179,8 @@ function leaveForm({ fields, practice }) {
   const warns = el('ul', { className: 'warns' });
   const line = el('div', { className: 'line' });
   const lineRow = row('결재선', line);
+  const rest = el('p', { className: 'rest', title: '결재 중인 휴가까지 뺀 값이에요' });
+  const restRow = row('잔여', rest);
   lineRow.hidden = practice;
   const until = row('까지', last.node);
   const clock = row('시간', start.node, '~', end.node);
@@ -217,13 +219,12 @@ function leaveForm({ fields, practice }) {
       ? timeoff.nameOf(kind.value, span === 'day' ? 'day' : timeoff.spanOf(start.value, end.value, work), start.value, end.value, work) : '';
     const cut = span !== 'day' && last.value > date.value ? ' 시간을 고르면 첫날 하루만 신청돼요.' : '';
     // 실제로 낼 때는 공휴일까지 뺀 날수를 다우오피스 달력으로 센다.
-    const { plan, type } = info || {};
+    const { plan } = info || {};
     const whole = plan && span === 'day' && last.value > date.value ? `${plan.total} 신청돼요.` : timeoff.summary(read(), work);
-    const left = plan && type?.remain != null && date.value.slice(0, 4) === S.today.slice(0, 4)
-      ? ` 남은 ${type.name} ${type.remainText}.` : '';
-    const text = whole + (whole && left) + cut;
+    const text = whole + cut;
     note.replaceChildren(...(text ? [name && el('b', { textContent: name }), text].filter(Boolean) : []));
     warns.replaceChildren(...(plan?.warn || []).map((w) => el('li', { textContent: w })));
+    showLeft();
   }
 
   // 실제로 낼 때만: 다우오피스에서 종류, 결재선, 쉬는 날을 읽어 온다.
@@ -249,11 +250,35 @@ function leaveForm({ fields, practice }) {
     }
     lineRow.closest('.slip')?.dispatchEvent(new Event('leave-info'));
   }
+  /** 지금 남은 연차와, 이걸 내면 얼마나 남는지 */
+  function showLeft() {
+    const { plan: p, type } = info || {};
+    restRow.hidden = type?.remain == null;
+    if (restRow.hidden) return;
+    const next = type.next ? ` ${shortDate(type.next.date)}에 ${type.next.text} 생길 예정이에요.` : '';
+    const text = p?.now && p.left ? `, 이걸 내면 ${p.left} 남아요.` : ''; // 모자라면 위에 따로 알린다
+    rest.replaceChildren(...(p && !p.now ? [`다음 연차에서 나가요.${next}`]
+      : [el('b', { textContent: type.remainText }), `${text}${p?.later ? ' 내년 날짜는 다음 연차에서 나가요.' : ''}`]));
+  }
+  /** 올린 뒤에 다우오피스가 새로 계산한 값으로 바꾼다. 바로 안 바뀔 수 있어서 몇 번 다시 본다. */
+  async function settled() {
+    const before = info?.type?.remain;
+    if (practice || before == null || !info.plan?.now) return;
+    rest.replaceChildren('다시 확인하고 있어요.');
+    let type = null;
+    for (let i = 0; i < 5; i += 1) {
+      type = (await seop.leave({ kind: kind.value }, true).catch(() => null))?.type || type;
+      if (type && type.remain !== before) break;
+      await new Promise((done) => { setTimeout(done, 1500); });
+    }
+    rest.replaceChildren(...(type ? [el('b', { textContent: type.remainText }), ' 남았어요.'] : ['다우오피스에서 확인해 주세요.']));
+  }
+  let fresh = true; // 신청서를 새로 열었거나 다른 휴가를 올렸으면 기억해 둔 값을 쓰지 않는다
   async function askLeave() {
     const my = ++turn;
     let next = null;
     let error = '';
-    try { next = await seop.leave(read()); } catch (err) { error = err.message; }
+    try { next = await seop.leave(read(), fresh); fresh = false; } catch (err) { error = err.message; }
     if (my !== turn || lineRow.closest('.done, .dropped')) return;
     info = next;
     failed = error;
@@ -270,7 +295,11 @@ function leaveForm({ fields, practice }) {
     clearTimeout(timer);
     timer = setTimeout(askLeave, 300);
   }
-  if (!practice) document.addEventListener('daou-ready', () => { if (!lineRow.closest('.done, .dropped')) plan(); });
+  if (!practice) {
+    for (const name of ['daou-ready', 'leave-sent']) {
+      document.addEventListener(name, () => { if (!lineRow.closest('.done, .dropped')) { fresh = true; plan(); } });
+    }
+  }
 
   choices.forEach((c) => c.addEventListener('change', () => {
     span = c.value;
@@ -308,6 +337,7 @@ function leaveForm({ fields, practice }) {
   plan();
   return {
     separate,
+    sent: settled,
     again: plan,
     /** 다우오피스 답을 기다린다. 그 사이에 못 본 결재선이나 주의할 점이 나왔으면 한 번 더 보게 한다. */
     settle: async () => {
@@ -325,7 +355,7 @@ function leaveForm({ fields, practice }) {
       if (info?.login) return '먼저 다우오피스에 로그인해 주세요.';
       return separate() ? '' : info.problem;
     },
-    rows: [row('종류', kind), row('날짜', date.node), until, picker, clock, bar.node, note, warns, row('사유', reason), lineRow],
+    rows: [row('종류', kind), row('날짜', date.node), until, picker, clock, bar.node, note, warns, restRow, row('사유', reason), lineRow],
   };
 }
 
@@ -374,6 +404,8 @@ function slipCard(slip) {
       spot.append(seal());
       card.classList.add('done');
       say(reply(done.text));
+      form.sent?.();
+      if (slip.type === 'leave') document.dispatchEvent(new Event('leave-sent'));
       await refresh();
     } catch (err) {
       lock(false);

@@ -295,9 +295,12 @@ const leaveBasics = (base) => once(base, 'leave', MIN, async () => {
 
 const leaveType = (base, { id, name }) => once(base, `type ${id}`, MIN, async () => {
   const d = await get(base, `/api/attend/normal/approval/leave-application/${id}`);
-  const left = d?.remainAnnualLeave?.remainDuration;
+  const left = d?.remainAnnualLeave?.remainDuration; // 결재 중인 휴가까지 이미 뺀 값이다
+  const basis = left == null ? null : await get(base, '/api/leave/normal/my/annual/basis').catch(() => null);
+  const next = basis?.outlook?.nextAccrual;
   const dayMin = (d?.regularWorkingHours || 28800) / 60;
-  return { id, name, unit: d?.leaveUsageUnit, dayMin, remain: left == null ? null : left / 60, remainText: left == null ? '' : durationText(left / 60, dayMin) };
+  return { id, name, unit: d?.leaveUsageUnit, dayMin, remain: left == null ? null : left / 60, remainText: left == null ? '' : durationText(left / 60, dayMin),
+    until: basis?.periodEndDate || '', next: next?.expectedQuantity?.formatted ? { date: next.expectedDate, text: next.expectedQuantity.formatted } : null };
 });
 
 /** 다우오피스 달력이 쉬는 날로 표시한 날 */
@@ -351,7 +354,7 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
 
   const win = newWindow({ show: false, width: 1280, height: 900 });
   const handOver = (why) => {
-    win.on('closed', () => onClose?.());
+    win.on('closed', () => { keep.clear(); onClose?.(); });
     win.show();
     win.focus();
     return { docId, state: 'handed', why };
@@ -372,6 +375,7 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
     const doc = await docOf(base, docId).catch(() => null);
     if (['sent', 'approved'].includes(stateOf(doc))) {
       win.destroy();
+      keep.clear(); // 올리는 동안 읽어 둔 남은 연차는 이제 옛날 값이다
       return lineKey(lineOf(doc)) === key ? { docId, state: 'sent', why: '' } : { docId, state: 'unsure', why: '결재선이 보여 드린 것과 달라요' };
     }
     if (i === 4 && stateOf(doc) === 'handed') return handOver('다우오피스가 결재요청을 받지 않았어요');

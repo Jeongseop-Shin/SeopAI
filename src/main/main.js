@@ -227,10 +227,10 @@ async function roomsFor(fields) {
 }
 
 /** 휴가 신청서를 쓰는 동안 종류, 결재선, 실제로 신청될 내용을 알려 준다. */
-async function leaveFor(fields) {
+async function leaveFor(fields, fresh) {
   const cfg = settings.get();
   if (cfg.practice) return null;
-  const ctx = { work: cfg, today: when.today() };
+  const ctx = { work: cfg, today: when.today(), fresh: Boolean(fresh) };
   let want = null;
   let problem = '';
   try {
@@ -244,7 +244,7 @@ async function leaveFor(fields) {
       return { ...await live.leave(cfg.daouUrl, problem ? { kind: fields.kind } : want, ctx), problem };
     } catch (err) {
       if (err.needLogin || problem) throw err;
-      return { ...await live.leave(cfg.daouUrl, { kind: fields.kind }, ctx), problem: err.message };
+      return { ...await live.leave(cfg.daouUrl, { kind: fields.kind }, { ...ctx, fresh: false }), problem: err.message };
     }
   } catch (err) {
     if (err.needLogin) return { login: true };
@@ -346,7 +346,7 @@ const api = {
     base: validDate(received) || when.today(), ask: await asker(),
   }),
   rooms: (fields) => roomsFor(fields || {}),
-  leave: (fields) => leaveFor(fields || {}),
+  leave: (fields, fresh) => leaveFor(fields || {}, fresh),
   checkLeaves: () => checkLeaves(),
   /** 신청서의 결재 문서를 연다. */
   openSlip: (id) => {

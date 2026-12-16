@@ -63,8 +63,20 @@ test('종류마다 정해진 단위보다 잘게 낼 수 없다', () => {
 test('이미 낸 휴가와 내년 연차', () => {
   const taken = [{ title: '연차', startDate: '2026-12-24', endDate: '2026-12-24' }];
   assert.match(plan({}, { taken }).warn.join(), /이미 낸 휴가/);
-  assert.deepEqual(plan({ date: '2027-01-04', endDate: '2027-01-06' }).warn, []);
+  const next = plan({ date: '2027-01-04', endDate: '2027-01-06' });
+  assert.deepEqual([next.warn, next.now, next.later], [[], false, true]);
   assert.deepEqual(L.monthsOf('2026-12-30', '2027-01-02'), [[2026, 12], [2027, 1]]);
+});
+
+test('이걸 내면 얼마나 남는지', () => {
+  const half = plan({ span: 'pm', start: '14:00', end: '18:00' });
+  assert.deepEqual([half.left, half.now, half.later], ['4시간', true, false]);
+  assert.equal(plan({}).left, '0일');
+  assert.equal(plan({ endDate: '2026-12-28' }).left, ''); // 모자란다
+  const across = plan({ date: '2026-12-31', endDate: '2027-01-04' }, { type: { ...annual, until: '2026-12-31' } });
+  assert.deepEqual([across.left, across.now, across.later], ['0일', true, true]);
+  const none = plan({}, { type: { ...annual, remain: 0 } });
+  assert.match(none.warn.join(), /남은 연차\(0일\)보다 많아요/);
 });
 
 test('문서 상태', () => {
