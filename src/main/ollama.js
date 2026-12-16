@@ -17,12 +17,43 @@ async function models() {
   return list.filter((m) => !isCloud(m) && !isEmbedding(m)).map((m) => m.name);
 }
 
-/** 모델이 JSON 앞뒤에 다른 말을 붙여도 JSON만 꺼낸다. */
+/**
+ * 답에서 첫 번째 JSON 객체만 꺼낸다.
+ * 일부 모델은 JSON을 다 쓰고도 엉뚱한 글을 이어 붙이므로, 괄호 짝이 맞는 곳에서 끊는다.
+ */
 function pickJson(text) {
   const from = text.indexOf('{');
-  const to = text.lastIndexOf('}');
-  if (from < 0 || to < from) throw new Error('모델이 JSON을 주지 않았어요.');
-  return JSON.parse(text.slice(from, to + 1));
+  let depth = 0;
+  let quoted = false;
+  for (let i = from; from >= 0 && i < text.length; i += 1) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '\\') i += 1;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '{') depth += 1;
+    else if (c === '}') {
+      depth -= 1;
+      if (depth === 0) return JSON.parse(text.slice(from, i + 1));
+    }
+  }
+  throw new Error('모델이 JSON을 주지 않았어요.');
+}
+
+/** 답하기 전에 길게 생각하는 모델인지. 알 수 없으면 아니라고 본다. */
+async function canThink(model) {
+  try {
+    const res = await fetch(`${BASE}/api/show`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(2500),
+      body: JSON.stringify({ model }),
+    });
+    const info = await res.json();
+    return Boolean(info.capabilities?.includes('thinking') || info.thinking?.values?.some((v) => v !== false));
+  } catch {
+    return false;
+  }
 }
 
 async function askJson({ model, system, user, schema, timeout = 90000 }) {
@@ -36,7 +67,13 @@ async function askJson({ model, system, user, schema, timeout = 90000 }) {
       model,
       stream: false,
       format: schema,
-      options: { temperature: 0 },
+      // 짧게 뽑아내는 일이라 생각 과정은 끈다. 켜 두면 몇 배로 느려진다.
+      ...((await canThink(model)) && { think: false }),
+      options: {
+        temperature: 0,
+        num_predict: 2048, // 답을 끝내지 못하고 계속 쓰는 경우를 막는다
+        num_ctx: user.length > 4000 ? 24576 : 8192, // 모자라면 긴 메시지의 앞부분이 잘린다
+      },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     }),
   });

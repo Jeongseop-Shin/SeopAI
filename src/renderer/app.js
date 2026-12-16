@@ -183,6 +183,11 @@ function slipCard(slip) {
 
 // -------------------------------------------------------------- 메시지 정리
 
+const ENGINE_NOTE = {
+  model: '로컬 모델이 정리했어요. 빠진 일이 없는지 원문도 확인하세요.',
+  failed: '모델이 제대로 답하지 않아서 규칙으로 골랐어요. 문장을 그대로 가져와요.',
+  rule: '모델 없이 규칙으로 골랐어요. 문장을 그대로 가져와요.',
+};
 const whenText = (item) => (item.date ? shortDate(item.date) : '') + (item.time ? ` ${item.time}` : '');
 
 function digestCard({ items, engine }) {
@@ -193,7 +198,7 @@ function digestCard({ items, engine }) {
       el('span', { textContent: item.task }),
       whenText(item) ? el('time', { textContent: whenText(item) }) : el('span', { className: 'none', textContent: '날짜 없음' }))))),
     el('div', { className: 'slip-foot' },
-      el('small', { textContent: engine === 'model' ? '로컬 모델이 정리했어요. 빠진 일이 없는지 원문도 확인하세요.' : '모델 없이 규칙으로 골랐어요. 문장을 그대로 가져와요.' }),
+      el('small', { textContent: ENGINE_NOTE[engine] }),
       add));
   add.onclick = async () => {
     const picked = items.filter((_, i) => boxes[i].checked);

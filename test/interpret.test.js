@@ -84,3 +84,9 @@ test('메시지를 받은 날을 기준으로 계산한다', async () => {
   const { items } = await readMessage('내일까지 회신 부탁드립니다.', { base: '2026-12-10', ask: null });
   assert.equal(items[0].date, '2026-12-11');
 });
+
+test('모델이 이상한 답을 주면 규칙으로 정리하고 알린다', async () => {
+  const { items, engine } = await readMessage(MESSAGE, { base, ask: async () => ({ answer: '네!' }) });
+  assert.equal(engine, 'failed');
+  assert.equal(items.length, 2);
+});
