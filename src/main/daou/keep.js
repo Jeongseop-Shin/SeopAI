@@ -1,0 +1,64 @@
+'use strict';
+/**
+ * 앱을 껐다 켜도 다우오피스 로그인이 남게 한다.
+ *
+ * 다우오피스의 로그인 쿠키는 창을 닫으면 사라지는 종류라서 Electron이 저장해 주지 않는다.
+ * 그 쿠키만 Windows 계정에 묶인 암호로 잠가 파일 하나에 둔다. 비밀번호는 보지도 저장하지도 않는다.
+ * 로그인이 언제 만료되는지는 그대로 다우오피스가 정한다.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { safeStorage } = require('electron');
+
+const LAST = 7 * 24 * 60 * 60 * 1000; // 일주일 넘게 안 쓴 로그인은 버린다
+const WAIT = 300;
+
+/** 이 쿠키가 host로 가는 쿠키인지 */
+function goesTo(host, cookie) {
+  const domain = String(cookie.domain || '').replace(/^\./, '');
+  return host === domain || (!cookie.hostOnly && host.endsWith(`.${domain}`));
+}
+
+function read(file, host) {
+  try {
+    const kept = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+    return kept.host === host && Date.now() - kept.at < LAST ? kept.cookies : [];
+  } catch {
+    return []; // 없거나 못 읽으면 다시 로그인하면 된다
+  }
+}
+function write(file, host, cookies) {
+  if (!safeStorage.isEncryptionAvailable()) return; // 잠글 수 없으면 저장하지 않는다
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, safeStorage.encryptString(JSON.stringify({ host, at: Date.now(), cookies })), { mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+}
+const forget = (file) => fs.rmSync(file, { force: true });
+
+async function restore(ses, file, host) {
+  for (const c of read(file, host)) {
+    const domain = c.domain.replace(/^\./, '');
+    await ses.cookies.set({
+      url: `http${c.secure ? 's' : ''}://${domain}${c.path || '/'}`,
+      name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite,
+      ...(c.hostOnly ? {} : { domain: c.domain }),
+    }).catch(() => {});
+  }
+}
+
+/** 로그인 쿠키가 바뀔 때마다 저장한다. host()는 지금 설정된 다우오피스 주소다. */
+function watch(ses, file, host) {
+  let timer = 0;
+  ses.cookies.on('changed', (_, cookie) => {
+    if (!cookie.session || !host() || !goesTo(host(), cookie)) return;
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const to = host();
+      const list = (await ses.cookies.get({})).filter((c) => c.session && goesTo(to, c));
+      if (list.length) write(file, to, list);
+      else forget(file);
+    }, WAIT);
+  });
+}
+
+module.exports = { restore, watch, forget, goesTo };

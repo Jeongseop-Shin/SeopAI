@@ -3,7 +3,7 @@
  * 실제 다우오피스와 연결한다.
  *
  * 로그인은 사람이 앱이 띄운 다우오피스 창에서 직접 한다. 앱은 비밀번호를 보지 않고,
- * 로그인된 상태(쿠키)만 전용 공간(persist:daou)에 남는다.
+ * 로그인된 상태(쿠키)만 전용 공간(persist:daou)에 남는다. 껐다 켜도 남게 하는 일은 keep.js가 한다.
  *
  * 읽기는 다우오피스 화면이 쓰는 주소를 그대로 부르고, 예약, 취소, 휴가 신청은 보이지 않는 창에서
  * 실제 화면을 조작한다. 그래야 다우오피스의 자체 검사(중복, 예약 불가 요일)를 그대로 거친다.
@@ -11,6 +11,7 @@
 const { BrowserWindow, session, shell } = require('electron');
 const { iso, toRooms, closedReason } = require('./rooms');
 const page = require('./page');
+const savedLogin = require('./keep');
 const leavePage = require('./leavepage');
 const { lineOf, lineKey, monthsOf, planLeave, stateOf, durationText } = require('./leave');
 
@@ -29,6 +30,23 @@ const own = () => {
   ses.setPermissionRequestHandler((_, __, allow) => allow(false));
   return ses;
 };
+const hostOf = (base) => (base ? new URL(base).hostname : '');
+
+/** 앱을 켤 때 한 번 부른다. 지난번 로그인을 되살리고, 앞으로 바뀌는 로그인을 저장한다. */
+async function wake(baseNow, file) {
+  if (baseNow()) await savedLogin.restore(own(), file, hostOf(baseNow()));
+  savedLogin.watch(own(), file, () => hostOf(baseNow()));
+}
+
+/** 이 PC에서 다우오피스 로그인을 지운다. 다우오피스에도 로그아웃했다고 알린다. */
+async function logout(base, file) {
+  if (view && !view.isDestroyed()) view.close();
+  if (base) await own().fetch(`${base}/api/portal/common/auth/logout`, { method: 'POST', credentials: 'include', signal: AbortSignal.timeout(5000) }).catch(() => {});
+  await own().clearStorageData();
+  savedLogin.forget(file);
+  keep.clear();
+}
+
 const needUrl = (base) => { if (!base) throw new Error('설정에서 다우오피스 주소를 먼저 넣어 주세요.'); };
 
 function newWindow(options) {
@@ -63,21 +81,31 @@ async function ask(base, path) {
   return (await res.json()).data;
 }
 
+const REFRESH = '/api/portal/public/auth/refresh/login';
+const alive = async (base) => { try { await ask(base, '/gw/api/asset'); return true; } catch (err) { if (err.needLogin) return false; throw err; } };
+
 let renewing = null;
 /**
- * 로그인은 남아 있는데 인증만 만료됐을 수 있다. 첫 화면을 보이지 않게 한 번 열어
- * 다우오피스가 스스로 갱신하게 한다. 로그인 화면으로 넘어가면 정말 로그아웃된 것이다.
+ * 로그인은 남아 있는데 인증만 만료됐을 수 있다. 다우오피스 화면이 하는 것처럼 갱신을 부탁한다.
+ * 바로 부탁해서 안 되면 첫 화면을 보이지 않게 열어 스스로 갱신하게 한다.
+ * 그래도 안 되면 정말 로그아웃된 것이다.
  */
 function renew(base) {
   renewing ??= (async () => {
+    const asked = await own().fetch(base + REFRESH, {
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    if (asked?.ok && await alive(base)) return true;
+
     const win = newWindow({ show: false });
     try {
       await win.loadURL(`${base}/home`).catch(() => {});
-      for (let i = 0; i < 8; i += 1) {
-        if (onLogin(win, base)) return false;
-        try { await ask(base, '/gw/api/asset'); return true; } catch (err) { if (!err.needLogin) return false; }
+      for (let i = 0; i < 8 && !onLogin(win, base); i += 1) {
+        if (await alive(base)) return true;
         await new Promise((done) => { setTimeout(done, 500); });
       }
+      return false;
+    } catch {
       return false;
     } finally {
       if (!win.isDestroyed()) win.destroy();
@@ -353,4 +381,4 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
   return { docId, state: 'unsure', why: '결재요청을 눌렀지만 올라갔는지 확인하지 못했어요' };
 });
 
-module.exports = { show, login, rooms, book, cancel, leave, applyLeave, docState, DOC };
+module.exports = { wake, logout, show, login, rooms, book, cancel, leave, applyLeave, docState, DOC };

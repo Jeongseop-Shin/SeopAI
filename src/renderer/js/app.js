@@ -112,6 +112,10 @@ $('open-daou').onclick = async () => {
   $('settings-error').textContent = '';
   try { await seop.openDaou(); } catch (err) { $('settings-error').textContent = err.message; }
 };
+$('logout-daou').onclick = async () => {
+  $('settings-error').textContent = '';
+  try { await seop.logoutDaou(); toast('다우오피스에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
+};
 $('settings-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('settings-error').textContent = [workStart, workEnd, lunchStart, lunchEnd, halfAt].map((f) => f.problem()).find(Boolean) || '';

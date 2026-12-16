@@ -62,13 +62,15 @@ function createWindow() {
 }
 
 function show() {
+  if (!win) return;
   win.show();
   win.focus();
   win.webContents.send('focus-input');
 }
 const toggle = () => (win.isVisible() && win.isFocused() ? win.hide() : show());
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await live.wake(() => settings.get().daouUrl, paths.loginFile()).catch(() => {}); // 안 되면 다시 로그인하면 된다
   createWindow();
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip('SeopAI');
@@ -376,6 +378,7 @@ const api = {
   },
   saveSettings: (patch) => settings.save(patch || {}),
   openDaou: () => { live.show(settings.get().daouUrl); },
+  logoutDaou: () => live.logout(settings.get().daouUrl, paths.loginFile()),
 };
 for (const [name, run] of Object.entries(api)) {
   ipcMain.handle(name, async (event, ...args) => {

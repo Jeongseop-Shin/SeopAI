@@ -57,7 +57,8 @@ npm start
 
 ### 알아 둘 것
 
-- 앱을 완전히 종료하면 다시 로그인해야 할 수 있어요.
+- 한 번 로그인하면 앱을 껐다 켜도 남아 있어요. 로그인 쿠키만 Windows 계정 암호로 잠가 `daou-login.bin`에 두고, 일주일 동안 안 쓰면 버려요.
+- 다우오피스가 로그인을 만료시키면 다시 로그인해야 해요. 설정에서 로그아웃하면 이 PC에서 바로 지워져요.
 - 다우오피스 화면이 바뀌면 `src/main/daou/page.js`(회의실)와 `leavepage.js`(휴가)를 고쳐야 해요. 맨 위에 화면 구조를 적어 뒀어요.
 
 ## 정해 둔 규칙
@@ -76,7 +77,8 @@ src/shared/             when.js 날짜와 시간, timeoff.js 휴가 시간 계�
 src/main/interpret.js   문장 해석, 메시지 정리
 src/main/ollama.js      로컬 모델 연결
 src/main/daou/          live.js 다우오피스 연결, page.js와 leavepage.js 화면 조작,
-                        rooms.js 빈 방 계산, leave.js 휴가 날수와 결재선, practice.js 연습용
+                        rooms.js 빈 방 계산, leave.js 휴가 날수와 결재선,
+                        keep.js 로그인 유지, practice.js 연습용
 src/main/main.js        창, 트레이, 승인 처리
 src/renderer/js/        scene.js 풍경, todos.js 할 일, calendar.js 달력, slips.js 신청서, chat.js 비서
 ```
