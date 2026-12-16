@@ -46,9 +46,18 @@ function openPage(name) {
   document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== `page-${name}`; });
   if (name === 'settings') fillSettings();
   else paint();
+  if (name === 'slips') checkLeaves();
   if (name === 'home') scene.draw();
 }
 document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () => openPage(b.dataset.page); });
+
+/** 올린 휴가가 결재됐는지 다시 읽는다. */
+async function checkLeaves() {
+  if (S.settings.practice || !S.slips.some((s) => s.docId && ['sent', 'handed', 'unsure'].includes(s.status))) return;
+  const before = JSON.stringify(S.slips.map((s) => s.status));
+  try { S.slips = await seop.checkLeaves(); } catch { return; }
+  if (JSON.stringify(S.slips.map((s) => s.status)) !== before) paint();
+}
 
 // -------------------------------------------------------------------- 설정
 
@@ -88,6 +97,7 @@ async function fillSettings() {
   $('set-look').value = settings.look;
   $('set-practice').checked = settings.practice;
   $('set-url').value = settings.daouUrl;
+  $('set-leave').value = settings.leaveSubmit;
   $('set-seal').value = settings.seal;
   $('seal-preview').textContent = sealText(settings.seal);
   $('set-model').replaceChildren(...(model.list.length
@@ -109,7 +119,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   const patch = {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
-    practice: $('set-practice').checked, daouUrl: $('set-url').value, seal: $('set-seal').value,
+    practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, seal: $('set-seal').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {
@@ -124,6 +134,7 @@ $('settings-form').addEventListener('submit', async (event) => {
 // -------------------------------------------------------------------- 시작
 
 seop.onDaouReady(() => { toast('다우오피스에 로그인했어요'); document.dispatchEvent(new Event('daou-ready')); });
+seop.onSlipsChanged(refresh);
 seop.onFocusInput(() => { $('input').focus(); refresh(); });
 setInterval(() => {
   const now = new Date();
@@ -133,4 +144,4 @@ setInterval(() => {
 }, 30000);
 
 setMode('ask');
-refresh().then(() => $('input').focus());
+refresh().then(() => { $('input').focus(); checkLeaves(); });

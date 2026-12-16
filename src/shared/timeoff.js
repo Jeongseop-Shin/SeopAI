@@ -69,8 +69,10 @@ const timeoff = (() => {
       return endDate > date ? `평일만 세면 ${days}일이에요. 공휴일은 따로 빼 주세요.` : '하루 종일 쉬어요.';
     }
     if (!start || !end || end <= start) return '';
-    const min = minutes(start, end, work);
-    if (!min) return '근무 시간 밖이에요.';
+    const worked = minutes(start, end, work);
+    if (!worked) return '근무 시간 밖이에요.';
+    // 반차는 나누는 시각을 옮겨도 하루의 절반으로 센다.
+    const min = ['am', 'pm'].includes(spanOf(start, end, work)) ? fullDay(work) / 2 : worked;
     const share = Math.round((min / fullDay(work)) * 100) / 100;
     const back = [];
     if (start <= work.workStart && end < work.workEnd) back.push(`${w.formatTime(end)}에 출근해요.`);

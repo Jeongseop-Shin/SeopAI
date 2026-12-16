@@ -35,7 +35,7 @@ function itemsOn(date) {
   const list = S.todos.filter((t) => t.date === date && !t.done)
     .map((t) => ({ kind: 'todo', time: t.time || '', text: t.task, todo: t }));
   for (const s of S.slips) {
-    if (['practice', 'cancelled', 'unsure'].includes(s.status)) continue;
+    if (['practice', 'cancelled', 'unsure', 'returned'].includes(s.status)) continue;
     const f = s.fields;
     if (s.type === 'room' && f.date === date) {
       list.push({ kind: 'room', time: f.start, text: f.title || f.room || '회의실' });

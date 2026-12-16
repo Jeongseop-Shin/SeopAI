@@ -232,7 +232,8 @@ details > button { margin: 6px 0 0 -12px; }
 .record.leave .kind { background: var(--leave-soft); color: var(--leave); }
 .record h3 { font-size: 19px; font-weight: 800; line-height: 1.35; }
 .record .state { margin-top: 5px; font-size: 14px; font-weight: 700; }
-.record.handed .state, .record.unsure .state { color: var(--bad); }
+.record.handed .state, .record.unsure .state, .record.returned .state { color: var(--bad); }
+.record.sent .state, .record.approved .state { color: var(--leave); }
 .record.booked .state { color: var(--room); }
 .record.cancelled h3 { text-decoration: line-through; }
 .record.cancelled .seal { opacity: .45; }
@@ -336,6 +337,14 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .hours span { position: absolute; top: 2px; transform: translateX(-50%); }
 .tally { min-height: 24px; padding: 4px 0 6px; font-size: 14px; color: var(--ink-2); }
 .tally b { margin-right: 7px; color: var(--c); font-weight: 800; }
+.warns { margin: -2px 0 6px; padding: 0; list-style: none; font-size: 14px; font-weight: 600; color: var(--bad); }
+.warns:empty { display: none; }
+.line .dim { padding: 6px 0; font-size: 14px; }
+.line .go { margin-bottom: 6px; }
+.line ol { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 0; padding: 6px 8px; list-style: none; font-size: 14.5px; color: var(--ink-2); }
+.line li { white-space: nowrap; }
+.line li b { margin-right: 4px; color: var(--ink); font-weight: 750; }
+.line li:not(:last-child)::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 10px 2px 7px; border: solid var(--ink-2); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 .lengths { display: flex; gap: 5px; margin: 0 0 6px 58px; }
 .lengths button { padding: 3px 10px; border-radius: 7px; background: var(--soft); font-size: 13px; font-weight: 650; color: var(--ink-2); }
 .lengths button:hover:enabled { color: var(--ink); background: var(--line); }
@@ -367,7 +376,7 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .edit .typed.date { flex: 1 1 165px; }
 .edit .typed.time { flex: 1 1 120px; }
 .slip.done .spot { border-color: transparent; }
-.slip.done .stamp > span:last-child, .slip.done .stub .plain, .slip.done .notes, .slip.done .rooms label:not(:has(input:checked)) { display: none; }
+.slip.done .stamp > span:last-child, .slip.done .stub .plain, .slip.done .notes, .slip.done .warns, .slip.done .rooms label:not(:has(input:checked)) { display: none; }
 .slip.done .stub { justify-content: flex-end; }
 .slip.done .stamp { flex: none; padding: 0; }
 .slip.done footer { padding-block: 8px; }

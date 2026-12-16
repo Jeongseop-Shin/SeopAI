@@ -26,7 +26,7 @@ function writeJson(file, data) {
 
 const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
-  lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto',
+  lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto',
 };
 
 function cleanUrl(value) {
@@ -62,6 +62,8 @@ const settings = {
     }
     if (!timeoff.fullDay(next)) throw new Error('점심을 빼면 일하는 시간이 없어요.');
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
+    // auto: 도장을 찍으면 결재요청까지, me: 결재요청은 사람이
+    if ('leaveSubmit' in patch) next.leaveSubmit = patch.leaveSubmit === 'me' ? 'me' : 'auto';
     if (!next.practice && !next.daouUrl) throw new Error('실제로 쓰려면 다우오피스 주소가 필요해요.');
     writeJson(paths.settingsFile(), next);
     return next;
@@ -117,7 +119,9 @@ const todos = {
 /**
  * 도장을 찍은 신청서 기록.
  * status: practice(연습), booked(예약됨), cancelled(취소함), unsure(눌렀지만 확인 못 함),
- *         handed(다우오피스로 넘김, 마무리는 사람이), done(마무리했다고 표시함)
+ *         handed(다우오피스로 넘김, 마무리는 사람이), done(마무리했다고 표시함),
+ *         sent(결재 진행 중), approved(승인됨), returned(반려됨)
+ * docId: 휴가 결재 문서 번호. 있으면 상태를 다우오피스에서 다시 읽는다.
  */
 const slips = {
   list: () => readJson(paths.slipsFile(), []),
@@ -131,8 +135,8 @@ const slips = {
     writeJson(paths.slipsFile(), next);
     return next;
   },
-  cancelled(id) {
-    const next = slips.list().map((s) => (s.id === id ? { ...s, status: 'cancelled' } : s));
+  setStatus(id, status) {
+    const next = slips.list().map((s) => (s.id === id ? { ...s, status } : s));
     writeJson(paths.slipsFile(), next);
     return next;
   },

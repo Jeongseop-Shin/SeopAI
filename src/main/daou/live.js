@@ -5,15 +5,19 @@
  * 로그인은 사람이 앱이 띄운 다우오피스 창에서 직접 한다. 앱은 비밀번호를 보지 않고,
  * 로그인된 상태(쿠키)만 전용 공간(persist:daou)에 남는다.
  *
- * 읽기는 예약 화면이 쓰는 주소를 그대로 부르고, 예약과 취소는 보이지 않는 창에서
+ * 읽기는 다우오피스 화면이 쓰는 주소를 그대로 부르고, 예약, 취소, 휴가 신청은 보이지 않는 창에서
  * 실제 화면을 조작한다. 그래야 다우오피스의 자체 검사(중복, 예약 불가 요일)를 그대로 거친다.
  */
 const { BrowserWindow, session, shell } = require('electron');
 const { iso, toRooms, closedReason } = require('./rooms');
 const page = require('./page');
+const leavePage = require('./leavepage');
+const { lineOf, lineKey, monthsOf, planLeave, stateOf, durationText } = require('./leave');
 
 const PARTITION = 'persist:daou';
 const LIST = (assetId) => `/gw/app/asset/${assetId}/list/reservation`;
+const LEAVE = '/ehr/app/leave/my-leave-status';
+const DOC = (id) => `/gw/app/approval/document/${id}/integration/popup`;
 
 class NeedLogin extends Error {
   constructor() { super('다우오피스에 로그인해 주세요.'); this.needLogin = true; }
@@ -126,13 +130,21 @@ function login(base, onReady) {
   win.webContents.on('did-finish-load', check);
 }
 
+/** 창에 열린 화면 안에서 코드를 실행한다. 화면이 멈춰도 앱이 같이 멈추지 않게 2분까지만 기다린다. */
+function runIn(win, script, arg) {
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('다우오피스 화면이 너무 오래 걸려요.')), 120000); });
+  const run = win.webContents.executeJavaScript(`(${script})(${JSON.stringify(arg ?? null)})`, true);
+  return Promise.race([run, late]).finally(() => clearTimeout(timer));
+}
+
 /** 보이지 않는 창에서 화면 코드를 한 번 실행하고 닫는다. */
 async function perform(base, path, script, arg) {
   const win = newWindow({ show: false, width: 1600, height: 1000 });
   try {
     await win.loadURL(base + path).catch(() => {});
     if (onLogin(win, base)) throw new NeedLogin();
-    return await win.webContents.executeJavaScript(`(${script})(${JSON.stringify(arg)})`, true);
+    return await runIn(win, script, arg);
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }
@@ -178,7 +190,7 @@ async function rooms(base, want, fresh) {
 
 let busy = false;
 async function alone(run) {
-  if (busy) throw new Error('다른 예약을 처리하고 있어요. 잠시 뒤에 다시 눌러 주세요.');
+  if (busy) throw new Error('다른 신청을 처리하고 있어요. 잠시 뒤에 다시 눌러 주세요.');
   busy = true;
   try { return await run(); } finally { busy = false; days.clear(); }
 }
@@ -219,4 +231,126 @@ const cancel = (base, id) => alone(async () => {
   if (await mine()) throw new Error('취소를 눌렀지만 예약이 아직 남아 있어요. 다우오피스에서 확인해 주세요.');
 });
 
-module.exports = { show, login, rooms, book, cancel };
+// --------------------------------------------------------------------- 휴가
+
+const keep = new Map(); // 신청서를 쓰는 동안 같은 것을 다시 묻지 않도록 잠깐 기억한다
+async function once(base, key, ms, load) {
+  const at = `${base} ${key}`;
+  const kept = keep.get(at);
+  if (kept && Date.now() - kept.at < ms) return kept.value;
+  const value = await load();
+  keep.set(at, { at: Date.now(), value });
+  return value;
+}
+const MIN = 60 * 1000;
+const docOf = (base, id) => get(base, `/gw/api/approval/document/${id}`);
+
+/** 고를 수 있는 휴가 종류, 가장 최근 휴가 문서의 결재선, 이미 낸 휴가 */
+const leaveBasics = (base) => once(base, 'leave', MIN, async () => {
+  const [options, past, coming] = await Promise.all([
+    get(base, '/api/attend/normal/approval/leave-application/default'),
+    get(base, '/api/leave/normal/my/past'),
+    get(base, '/api/leave/normal/my/upcoming'),
+  ]);
+  const taken = [...(coming?.elements || []), ...(past?.elements || [])];
+  const ids = taken.map((l) => l.approvalDocsId).filter((id) => /^\d+$/.test(id || ''))
+    .sort((a, b) => (BigInt(b) > BigInt(a) ? 1 : -1)); // 번호가 클수록 나중에 쓴 문서다
+  let line = null;
+  for (const id of ids.slice(0, 3)) {
+    line = lineOf(await docOf(base, id).catch((err) => { if (err.needLogin) throw err; return null; }));
+    if (line) break;
+  }
+  const types = (options?.leaveCategoryList || []).map((c) => ({ id: String(c.id), name: String(c.name).trim() }));
+  if (!types.length) throw new Error('다우오피스에서 고를 수 있는 휴가가 없어요.');
+  return { types, line, taken };
+});
+
+const leaveType = (base, { id, name }) => once(base, `type ${id}`, MIN, async () => {
+  const d = await get(base, `/api/attend/normal/approval/leave-application/${id}`);
+  const left = d?.remainAnnualLeave?.remainDuration;
+  const dayMin = (d?.regularWorkingHours || 28800) / 60;
+  return { id, name, unit: d?.leaveUsageUnit, dayMin, remain: left == null ? null : left / 60, remainText: left == null ? '' : durationText(left / 60, dayMin) };
+});
+
+/** 다우오피스 달력이 쉬는 날로 표시한 날 */
+async function daysOff(base, typeId, from, to) {
+  const months = await Promise.all(monthsOf(from, to).map(([y, m]) => once(base, `days ${typeId} ${y}-${m}`, 10 * MIN,
+    () => get(base, `/api/attend/normal/approval/leave-application/calendar?year=${y}&month=${m}&leaveCategoryId=${typeId}`))));
+  return new Set(months.flatMap((m) => m?.days || []).filter((d) => d.isHolidayNotHolidayReplacement).map((d) => d.date));
+}
+
+/**
+ * 휴가 신청서에 보여 줄 것을 모은다. want가 있으면 실제로 신청될 내용(plan)까지 계산한다.
+ * @returns { types, line, lineKey, type, plan }
+ */
+async function leave(base, want, { work, today, fresh = false }) {
+  if (fresh) keep.clear();
+  const { types, line, taken } = await leaveBasics(base);
+  const out = { types, line, lineKey: lineKey(line), type: null, plan: null };
+  const type = types.find((t) => t.name === want?.kind);
+  if (!type) return out;
+  out.type = await leaveType(base, type);
+  if (want.date) out.plan = planLeave(want, work, { type: out.type, off: await daysOff(base, type.id, want.date, want.endDate), taken, today });
+  return out;
+}
+
+const docState = async (base, id) => stateOf(await docOf(base, id));
+
+/**
+ * 휴가를 낸다: 신청 창 채우기, 결재선 넣기, 결재요청.
+ *
+ * 결재 문서가 만들어지기 전에 막히면 오류를 던진다(낸 것 없음). 그 뒤에는 던지지 않는다.
+ * 결재요청을 못 했으면 하던 창을 그대로 보여 줘서 사람이 이어서 할 수 있게 한다.
+ * @param auto false면 결재요청 직전까지만 하고 창을 보여 준다
+ * @param onClose 보여 준 창을 사람이 닫았을 때
+ * @returns { docId, state: 'sent' | 'unsure' | 'handed', why }
+ */
+const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => {
+  const { type, plan, line, lineKey: key } = await leave(base, want, { ...ctx, fresh: true });
+  if (!type || !plan) throw new Error('휴가 종류를 다시 골라 주세요.');
+  if (key !== (want.lineKey || '')) throw new Error('결재선이 바뀌었어요. 다시 확인하고 도장을 찍어 주세요.');
+
+  const job = { typeId: type.id, days: plan.days, unit: plan.unit, start: want.start, end: want.end, reason: want.reason, total: plan.total };
+  const made = await perform(base, LEAVE, leavePage.writeLeave, job);
+  if (made.before) throw new Error(`신청하지 못했어요. ${made.before.replace(/[.\s]+$/, '')}.`);
+  keep.clear();
+  const url = new URL(made.url, base);
+  const docId = url.pathname.match(/^\/gw\/app\/approval\/document\/(\d+)(?:\/|$)/)?.[1];
+  if (url.origin !== new URL(base).origin || !docId) {
+    show(base, LEAVE);
+    return { docId: '', state: 'handed', why: '결재 문서 주소를 알아보지 못했어요' };
+  }
+
+  const win = newWindow({ show: false, width: 1280, height: 900 });
+  const handOver = (why) => {
+    win.on('closed', () => onClose?.());
+    win.show();
+    win.focus();
+    return { docId, state: 'handed', why };
+  };
+  try {
+    await win.loadURL(url.href).catch(() => {});
+    if (!line) return handOver('지난 휴가가 없어서 결재선을 몰라요');
+    const ready = await runIn(win, leavePage.fillLine, { ...line, days: plan.days });
+    if (!ready.ready) return handOver(ready.stop);
+    if (!auto) return handOver('');
+  } catch {
+    return handOver('다우오피스 화면이 멈췄어요');
+  }
+
+  const done = await runIn(win, leavePage.requestLeave).catch(() => ({ pressed: true })); // 누른 뒤 화면이 넘어가면 답을 못 받는다
+  if (!done.pressed) return handOver(done.stop);
+  for (let i = 0; i < 6; i += 1) {
+    const doc = await docOf(base, docId).catch(() => null);
+    if (['sent', 'approved'].includes(stateOf(doc))) {
+      win.destroy();
+      return lineKey(lineOf(doc)) === key ? { docId, state: 'sent', why: '' } : { docId, state: 'unsure', why: '결재선이 보여 드린 것과 달라요' };
+    }
+    if (i === 4 && stateOf(doc) === 'handed') return handOver('다우오피스가 결재요청을 받지 않았어요');
+    await new Promise((next) => { setTimeout(next, 1000); });
+  }
+  handOver('');
+  return { docId, state: 'unsure', why: '결재요청을 눌렀지만 올라갔는지 확인하지 못했어요' };
+});
+
+module.exports = { show, login, rooms, book, cancel, leave, applyLeave, docState, DOC };

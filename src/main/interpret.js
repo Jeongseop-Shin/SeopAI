@@ -9,7 +9,7 @@ const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 
 const INTENTS = {
-  leave: /연차|반차|휴가|월차|병가|시간차/,
+  leave: /연차|반차|휴가|월차|병가|시간차|(?<![가-힣])공가|경조사/,
   room: /회의실|미팅룸|회의.{0,12}(?:잡|예약)|미팅.{0,12}(?:잡|예약)/,
   mail: /메일/,
   teams: /팀즈|teams/i,
@@ -120,7 +120,7 @@ async function readCommand(text, { base, ask, work }) {
     return {
       intent, notes,
       fields: {
-        kind: /병가/.test(src) ? '병가' : '연차',
+        kind: src.match(/병가|(?<![가-힣])공가|경조사/)?.[0] || '연차',
         date: dates?.start || '',
         endDate: days || '',
         ...part,

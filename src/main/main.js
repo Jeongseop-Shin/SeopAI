@@ -129,7 +129,8 @@ async function ask(text) {
 function openSlip(type, fields, notes = []) {
   const id = randomUUID();
   pending.set(id, { type });
-  return { id, type, fields, notes, practice: settings.get().practice };
+  const { practice: fake, leaveSubmit } = settings.get();
+  return { id, type, fields, notes, practice: fake, auto: leaveSubmit === 'auto' };
 }
 
 /** 버튼으로 바로 여는 빈 신청서. 회의실은 다음 정각부터 한 시간으로 채워 둔다. */
@@ -168,8 +169,9 @@ function checkRoom(f) {
   return out;
 }
 
+/** 종류 이름은 다우오피스에서 온다. 실제로 있는 종류인지는 live.leave가 확인한다. */
 function checkLeave(f, work) {
-  const kind = ['연차', '병가'].includes(f.kind) ? f.kind : null;
+  const kind = String(f.kind || '').trim().slice(0, 40);
   let span = ['day', 'am', 'pm', 'time'].includes(f.span) ? f.span : 'day';
   const date = validDate(f.date);
   if (!kind) throw new Error('휴가 종류를 골라 주세요.');
@@ -196,7 +198,7 @@ function spanText(f) {
   return f.start ? `${when.formatDate(f.date)} ${f.start}~${f.end}` : when.formatDate(f.date);
 }
 
-const LEAVE_PAGE = '/ehr/app/leave/my-leave-status';
+const APPROVAL_PAGE = '/gw/app/approval';
 
 /** 로그인이 풀렸으면 로그인 창을 띄우고, 오류는 그대로 화면에 알린다. */
 function askLogin(err) {
@@ -222,12 +224,77 @@ async function roomsFor(fields) {
   }
 }
 
+/** 휴가 신청서를 쓰는 동안 종류, 결재선, 실제로 신청될 내용을 알려 준다. */
+async function leaveFor(fields) {
+  const cfg = settings.get();
+  if (cfg.practice) return null;
+  const ctx = { work: cfg, today: when.today() };
+  let want = null;
+  let problem = '';
+  try {
+    want = checkLeave(fields, cfg);
+    if (want.date < ctx.today) problem = '이미 지난 날짜예요.';
+  } catch (err) {
+    problem = err.message; // 아직 다 적지 않았어도 결재선은 보여 준다
+  }
+  try {
+    try {
+      return { ...await live.leave(cfg.daouUrl, problem ? { kind: fields.kind } : want, ctx), problem };
+    } catch (err) {
+      if (err.needLogin || problem) throw err;
+      return { ...await live.leave(cfg.daouUrl, { kind: fields.kind }, ctx), problem: err.message };
+    }
+  } catch (err) {
+    if (err.needLogin) return { login: true };
+    throw err;
+  }
+}
+
+/** 올린 휴가가 결재됐는지 다우오피스에서 다시 읽는다. 로그인이 풀렸으면 조용히 넘어간다. */
+async function checkLeaves() {
+  const cfg = settings.get();
+  const open = slips.list().filter((s) => s.docId && ['sent', 'handed', 'unsure'].includes(s.status)).slice(0, 30);
+  if (cfg.practice) return slips.list();
+  for (const s of open) {
+    try {
+      const status = await live.docState(cfg.daouUrl, s.docId);
+      if (status && status !== s.status) slips.setStatus(s.id, status);
+    } catch (err) {
+      if (err.needLogin) break;
+    }
+  }
+  return slips.list();
+}
+
+async function sendLeave(f, cfg) {
+  const { type } = await live.leave(cfg.daouUrl, { kind: f.kind }, { work: cfg, today: when.today() }).catch(askLogin);
+  if (!type) {
+    // 병가처럼 휴가 신청 창에 없고 따로 양식이 있는 휴가
+    clipboard.writeText([`${f.type} 신청`, spanText(f), f.reason].filter(Boolean).join('\n'));
+    live.show(cfg.daouUrl, APPROVAL_PAGE);
+    return { status: 'handed', text: `${f.kind}는 다우오피스에서 따로 양식을 써야 해요. 전자결재를 열고 내용을 복사해 뒀어요. 새 결재 진행에서 양식을 골라 주세요.` };
+  }
+  const done = await live.applyLeave(cfg.daouUrl, f, {
+    work: cfg, today: when.today(), auto: cfg.leaveSubmit === 'auto',
+    onClose: async () => { await checkLeaves(); win.webContents.send('slips-changed'); },
+  }).catch(askLogin);
+  const line = `${spanText(f)}, ${f.type}`;
+  const text = {
+    sent: `휴가를 올렸어요. 결재요청까지 끝난 것도 확인했어요.\n${line}`,
+    unsure: `${done.why}. 다우오피스에서 확인해 주세요.\n${line}`,
+    handed: done.why
+      ? `${done.why}. 아직 결재가 올라가지 않았어요. 열린 창에서 확인하고 마무리해 주세요.\n${line}`
+      : `결재 문서를 만들고 결재선도 넣었어요. 열린 창에서 결재요청만 눌러 주세요.\n${line}`,
+  }[done.state];
+  return { status: done.state, docId: done.docId, text };
+}
+
 /** SeopAI로 잡은 예약만 취소할 수 있다. */
 async function cancelBooking(id) {
   const slip = slips.list().find((s) => s.id === id);
   if (slip?.status !== 'booked' || !slip.reservationId) throw new Error('취소할 수 있는 예약이 아니에요.');
   await live.cancel(settings.get().daouUrl, slip.reservationId).catch(askLogin);
-  return slips.cancelled(id);
+  return slips.setStatus(id, 'cancelled');
 }
 
 async function approve(id, fields) {
@@ -260,11 +327,11 @@ async function approve(id, fields) {
     slips.add({ type: 'leave', fields: f, status: 'practice' });
     return { text: `연습으로 ${spanText(f)} ${f.type} 신청서를 썼어요. 실제로 올라가지 않았어요.` };
   }
-  clipboard.writeText([`${f.type} 신청`, spanText(f), f.reason].filter(Boolean).join('\n'));
-  live.show(cfg.daouUrl, LEAVE_PAGE);
-  pending.delete(id);
-  slips.add({ type: 'leave', fields: f, status: 'handed' });
-  return { text: '다우오피스를 열고 내용을 복사해 뒀어요. 아직 상신 전이니 그 화면에서 직접 올려 주세요.' };
+  if (f.date < when.today()) throw new Error('이미 지난 날짜예요.');
+  const { status, docId, text } = await sendLeave({ ...f, lineKey: String(fields.lineKey || '') }, cfg);
+  pending.delete(id); // 결재 문서가 만들어진 뒤에는 다시 누를 수 없게 해서 두 번 올라가는 일을 막는다
+  slips.add({ type: 'leave', fields: f, status, docId: docId || '' });
+  return { text };
 }
 
 // 화면에서 부를 수 있는 일은 아래가 전부다.
@@ -277,6 +344,14 @@ const api = {
     base: validDate(received) || when.today(), ask: await asker(),
   }),
   rooms: (fields) => roomsFor(fields || {}),
+  leave: (fields) => leaveFor(fields || {}),
+  checkLeaves: () => checkLeaves(),
+  /** 신청서의 결재 문서를 연다. */
+  openSlip: (id) => {
+    const slip = slips.list().find((s) => s.id === String(id));
+    if (!slip?.docId) throw new Error('열 문서가 없어요.');
+    live.show(settings.get().daouUrl, live.DOC(slip.docId));
+  },
   login: () => { openLogin(); },
   cancelBooking: (id) => cancelBooking(String(id)),
   approve: (id, fields) => approve(String(id), fields || {}),

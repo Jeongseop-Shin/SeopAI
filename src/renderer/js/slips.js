@@ -6,7 +6,9 @@ const SLIPS = {
 };
 const STATUS = {
   practice: '연습', booked: '예약됨', cancelled: '취소함', unsure: '예약됐는지 확인 필요', handed: '다우오피스에서 마무리 필요', done: '마무리함',
+  sent: '결재 진행 중', approved: '승인됨', returned: '반려됨',
 };
+const statusOf = (s) => (s.type === 'leave' && s.status === 'unsure' ? '올라갔는지 확인 필요' : STATUS[s.status]);
 
 const row = (label, ...fields) => el('div', { className: 'row' }, el('span', { textContent: label }), el('div', {}, ...fields));
 const seal = () => el('span', { className: 'seal', textContent: sealText(S.settings.seal) });
@@ -155,7 +157,9 @@ function dayBar(onPick) {
 
 const SPANS = [['day', '종일'], ['am', '오전'], ['pm', '오후'], ['time', '시간 지정']];
 
-function leaveForm({ fields }) {
+const LEAVES = ['연차', '공가', '경조사', '병가']; // 연습 모드에서 고르는 종류. 실제로는 다우오피스 목록을 쓴다
+
+function leaveForm({ fields, practice }) {
   const work = S.settings;
   let spanEnd = ''; // 시작일 칸에 "24~26일"처럼 적었을 때의 끝나는 날
   let span = fields.span;
@@ -163,10 +167,19 @@ function leaveForm({ fields }) {
   const last = dateField(fields.endDate, '종료일');
   const start = timeField(fields.start, '시작 시간');
   const end = timeField(fields.end, '끝나는 시간');
-  const kind = el('select', { ariaLabel: '휴가 종류' },
-    ...['연차', '병가'].map((t) => el('option', { value: t, textContent: t, selected: t === fields.kind })));
+  const kind = el('select', { ariaLabel: '휴가 종류' });
+  function fillKinds(names) {
+    const now = kind.value || fields.kind;
+    const all = names.includes(now) ? names : [...names, now];
+    kind.replaceChildren(...all.map((t) => el('option', { value: t, textContent: t, selected: t === now })));
+  }
+  fillKinds(practice ? LEAVES : [fields.kind]);
   const reason = el('input', { type: 'text', value: fields.reason, maxLength: 100, placeholder: '비워도 돼요', ariaLabel: '사유' });
   const note = el('p', { className: 'tally', role: 'status' });
+  const warns = el('ul', { className: 'warns' });
+  const line = el('div', { className: 'line' });
+  const lineRow = row('결재선', line);
+  lineRow.hidden = practice;
   const until = row('까지', last.node);
   const clock = row('시간', start.node, '~', end.node);
 
@@ -188,6 +201,7 @@ function leaveForm({ fields }) {
   };
   const bar = dayBar((a, b) => { fill(a, b); follow(); });
   function fill(a, b) {
+    plan();
     quiet = true;
     start.set(a);
     end.set(b);
@@ -202,12 +216,65 @@ function leaveForm({ fields }) {
     const name = span === 'day' || end.value > start.value
       ? timeoff.nameOf(kind.value, span === 'day' ? 'day' : timeoff.spanOf(start.value, end.value, work), start.value, end.value, work) : '';
     const cut = span !== 'day' && last.value > date.value ? ' 시간을 고르면 첫날 하루만 신청돼요.' : '';
-    const text = timeoff.summary(read(), work) + cut;
+    // 실제로 낼 때는 공휴일까지 뺀 날수를 다우오피스 달력으로 센다.
+    const { plan, type } = info || {};
+    const whole = plan && span === 'day' && last.value > date.value ? `${plan.total} 신청돼요.` : timeoff.summary(read(), work);
+    const left = plan && type?.remain != null && date.value.slice(0, 4) === S.today.slice(0, 4)
+      ? ` 남은 ${type.name} ${type.remainText}.` : '';
+    const text = whole + (whole && left) + cut;
     note.replaceChildren(...(text ? [name && el('b', { textContent: name }), text].filter(Boolean) : []));
+    warns.replaceChildren(...(plan?.warn || []).map((w) => el('li', { textContent: w })));
   }
+
+  // 실제로 낼 때만: 다우오피스에서 종류, 결재선, 쉬는 날을 읽어 온다.
+  let info = null;
+  let busy = !practice;
+  let failed = '';
+  let turn = 0;
+  let timer = 0;
+  const separate = () => Boolean(info?.types) && !info.type; // 병가처럼 따로 양식이 있는 휴가
+  const dim = (text) => el('span', { className: 'dim', textContent: text });
+  function showLine() {
+    if (failed) line.replaceChildren(dim(failed));
+    else if (!info) line.replaceChildren(dim('지난 휴가의 결재선을 찾고 있어요.'));
+    else if (info.login) {
+      const error = el('span', { className: 'dim' });
+      line.replaceChildren(dim('로그인하면 결재선과 남은 연차가 나와요.'),
+        el('button', { type: 'button', className: 'go', textContent: '다우오피스 로그인', onclick: () => seop.login().catch((err) => { error.textContent = err.message; }) }), error);
+    } else if (separate()) line.replaceChildren(dim(`${kind.value}는 다우오피스에 따로 양식이 있어서 직접 써야 해요.`));
+    else if (!info.line) line.replaceChildren(dim('지난 휴가가 없어서 결재선을 몰라요. 결재 문서까지 만들고 창을 열어 드릴게요.'));
+    else {
+      line.replaceChildren(el('ol', { title: '가장 최근에 낸 휴가와 똑같이 넣어요' }, ...info.line.people.map((p) => el('li', { title: p.dept },
+        el('b', { textContent: p.name }), [p.title, p.type === 'AGREEMENT' && '합의'].filter(Boolean).join(' ')))));
+    }
+    lineRow.closest('.slip')?.dispatchEvent(new Event('leave-info'));
+  }
+  async function askLeave() {
+    const my = ++turn;
+    let next = null;
+    let error = '';
+    try { next = await seop.leave(read()); } catch (err) { error = err.message; }
+    if (my !== turn || lineRow.closest('.done, .dropped')) return;
+    info = next;
+    failed = error;
+    busy = false;
+    if (info?.types) fillKinds([...new Set([...info.types.map((t) => t.name), '병가'])]);
+    show();
+    showLine();
+  }
+  function plan() {
+    if (practice) return;
+    turn += 1;
+    busy = true;
+    if (info) info = { ...info, plan: null };
+    clearTimeout(timer);
+    timer = setTimeout(askLeave, 300);
+  }
+  if (!practice) document.addEventListener('daou-ready', () => { if (!lineRow.closest('.done, .dropped')) plan(); });
 
   choices.forEach((c) => c.addEventListener('change', () => {
     span = c.value;
+    plan();
     if (span === 'am' || span === 'pm') {
       const r = timeoff.rangeOf(span, work);
       fill(r.start, r.end);
@@ -219,11 +286,11 @@ function leaveForm({ fields }) {
     show();
   }));
   for (const field of [start, end]) {
-    field.onChange = () => { if (!quiet) follow(); };
+    field.onChange = () => { if (!quiet) { plan(); follow(); } };
   }
-  kind.addEventListener('input', show);
-  last.onChange = show;
-  date.onChange = show;
+  kind.addEventListener('input', () => { plan(); show(); });
+  last.onChange = () => { plan(); show(); };
+  date.onChange = () => { plan(); show(); };
 
   let before = date.value;
   date.input.addEventListener('input', () => { if (!/~|-|부터/.test(date.input.value)) spanEnd = ''; });
@@ -237,10 +304,28 @@ function leaveForm({ fields }) {
     show();
   };
   show();
+  showLine();
+  plan();
   return {
-    read,
-    problem: () => date.problem() || (span === 'day' ? last.problem() : start.problem() || end.problem()),
-    rows: [row('종류', kind), row('날짜', date.node), until, picker, clock, bar.node, note, row('사유', reason)],
+    separate,
+    again: plan,
+    /** 다우오피스 답을 기다린다. 그 사이에 못 본 결재선이나 주의할 점이 나왔으면 한 번 더 보게 한다. */
+    settle: async () => {
+      if (practice || !busy) return '';
+      const first = !info?.types;
+      for (let i = 0; i < 300 && busy; i += 1) await new Promise((next) => { setTimeout(next, 50); });
+      if (busy) return '다우오피스가 아직 답하지 않아요. 잠시 뒤에 다시 눌러 주세요.';
+      return info?.types && (first || info.plan?.warn.length) ? '위 내용을 확인하고 다시 눌러 주세요.' : '';
+    },
+    read: () => ({ ...read(), lineKey: info?.lineKey || '' }),
+    problem: () => {
+      const typed = date.problem() || (span === 'day' ? last.problem() : start.problem() || end.problem());
+      if (typed || practice) return typed;
+      if (failed) return failed;
+      if (info?.login) return '먼저 다우오피스에 로그인해 주세요.';
+      return separate() ? '' : info.problem;
+    },
+    rows: [row('종류', kind), row('날짜', date.node), until, picker, clock, bar.node, note, warns, row('사유', reason), lineRow],
   };
 }
 
@@ -249,25 +334,40 @@ function slipCard(slip) {
   const form = kind.form(slip);
   const error = el('p', { className: 'error', role: 'alert' });
   const spot = el('span', { className: 'spot' });
-  const go = el('button', { type: 'button', className: 'stamp' }, spot,
-    el('span', { textContent: slip.practice || slip.type === 'room' ? kind.go : '도장 찍고 다우오피스 열기' }));
+  const go = el('button', { type: 'button', className: 'stamp' }, spot, el('span', { textContent: kind.go }));
   const drop = el('button', { type: 'button', className: 'plain', textContent: '취소' });
+  /** 도장을 찍으면 무슨 일이 일어나는지 미리 알려 준다. */
+  function promise() {
+    if (slip.practice) return '연습, 실제로 신청되지 않아요';
+    if (slip.type === 'room') return '도장을 찍으면 실제로 예약돼요';
+    if (form.separate()) return '마무리는 다우오피스에서 직접';
+    return slip.auto ? '도장을 찍으면 결재요청까지 올라가요' : '결재요청은 직접 눌러요';
+  }
   const card = el('article', { className: `slip ${slip.type}`, ariaLabel: `${kind.title} 신청서` },
     el('header', {}, el('h3', { textContent: kind.title }),
-      el('small', { textContent: slip.practice ? '연습, 실제로 신청되지 않아요' : slip.type === 'room' ? '도장을 찍으면 실제로 예약돼요' : '마무리는 다우오피스에서 직접' })),
+      el('small', { textContent: promise() })),
     el('div', { className: 'rows' }, ...form.rows),
     slip.notes.length > 0 && el('ul', { className: 'notes' }, ...slip.notes.map((n) => el('li', { textContent: n }))),
     el('footer', {}, error, el('div', { className: 'stub' }, go, drop)));
+  card.addEventListener('leave-info', () => {
+    card.querySelector('header small').textContent = promise();
+    if (!go.disabled) go.lastChild.textContent = form.separate() ? '도장 찍고 다우오피스 열기' : kind.go;
+  });
   const lock = (on) => card.querySelectorAll('input, select, button').forEach((n) => {
     if (on) { n.dataset.was = n.disabled; n.disabled = true; } else n.disabled = n.dataset.was === 'true';
   });
 
   go.onclick = async () => {
-    error.textContent = form.problem();
+    error.textContent = '';
+    go.disabled = true;
+    const wait = await form.settle?.();
+    go.disabled = false;
+    error.textContent = form.problem() || wait || '';
     if (error.textContent) return;
     const fields = form.read();
     const label = go.lastChild.textContent;
     if (!slip.practice && slip.type === 'room') go.lastChild.textContent = '예약하고 있어요. 10초쯤 걸려요.';
+    else if (!slip.practice && !form.separate()) go.lastChild.textContent = '신청하고 있어요. 30초쯤 걸려요.';
     lock(true);
     try {
       const done = await seop.approve(slip.id, fields);
@@ -279,6 +379,7 @@ function slipCard(slip) {
       lock(false);
       go.lastChild.textContent = label;
       error.textContent = err.message;
+      form.again?.(); // 결재선이나 남은 연차가 바뀌었을 수 있으니 다시 읽는다
     }
     $('input').focus();
   };
@@ -314,6 +415,9 @@ function recordCard(s) {
     if (['handed', 'unsure', 'done'].includes(s.status)) {
       list.push(button(s.status === 'done' ? '마무리 취소' : '마무리했어요', async () => { S.slips = await seop.setSlipDone(s.id, s.status !== 'done'); paint(); }));
     }
+    if (s.docId) {
+      list.push(button('결재 문서 보기', async () => { error.textContent = ''; try { await seop.openSlip(s.id); } catch (err) { error.textContent = err.message; } }));
+    }
     // 아직 남은 예약의 기록을 지우면 취소된 줄 알 수 있어서, 먼저 예약을 취소하게 한다.
     if (s.status === 'booked' && ahead) list.push(button('예약 취소', confirmCancel));
     else list.push(button('기록 지우기', async () => { S.slips = await seop.removeSlip(s.id); paint(); }));
@@ -343,7 +447,7 @@ function recordCard(s) {
       el('p', { className: 'kind', textContent: SLIPS[s.type].title }),
       el('h3', { textContent: name }),
       el('p', { textContent: [time, ...more.map((get) => get(s.fields))].filter(Boolean).join(', ') }),
-      el('p', { className: 'state', textContent: STATUS[s.status] }), error),
+      el('p', { className: 'state', textContent: statusOf(s) }), error),
     actions);
 }
 
@@ -353,6 +457,6 @@ function paintSlips() {
   $('recent').replaceChildren(...(S.slips.length ? S.slips.slice(0, 4).map((s) => {
     const [name, time] = slipLine(s);
     return el('button', { type: 'button', className: `recent ${s.type}`, onclick: () => openPage('slips') },
-      el('b', { textContent: name }), el('span', { textContent: time }), el('small', { textContent: STATUS[s.status] }));
+      el('b', { textContent: name }), el('span', { textContent: time }), el('small', { textContent: statusOf(s) }));
   }) : [el('p', { className: 'empty', textContent: '도장을 찍으면 여기에 남아요.' })]));
 }
