@@ -79,17 +79,19 @@ function todoRow(t, onDay = false) {
 
 function editRow(t) {
   const task = el('input', { type: 'text', value: t.task, maxLength: 200, ariaLabel: '할 일' });
-  const date = el('input', { type: 'date', value: t.date || '', ariaLabel: '날짜' });
-  const time = el('input', { type: 'time', value: t.time || '', ariaLabel: '시간' });
+  const date = dateField(t.date, '날짜', { optional: true });
+  const time = timeField(t.time, '시간', { optional: true });
   const error = el('p', { className: 'error', role: 'alert' });
   const stop = () => { editing = null; paint(); };
   const form = el('form', {}, task,
-    el('div', { className: 'edit-foot' }, date, time, el('span', { className: 'grow' }),
+    el('div', { className: 'edit-foot' }, date.node, time.node, el('span', { className: 'grow' }),
       el('button', { type: 'button', className: 'plain', textContent: '취소', onclick: stop }),
       el('button', { type: 'submit', className: 'go', textContent: '저장' })),
     error);
   form.onsubmit = async (event) => {
     event.preventDefault();
+    error.textContent = date.problem() || time.problem();
+    if (error.textContent) return;
     try {
       S.todos = await seop.editTodo(t.id, { task: task.value, date: date.value, time: time.value });
       stop();

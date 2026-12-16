@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const when = require('../src/main/when');
+const when = require('../src/shared/when');
 
 const WED = '2026-12-16'; // 수요일
 const one = (text, base = WED) => when.parseDates(text, base)?.start ?? null;
@@ -75,4 +75,39 @@ test('시간', () => {
     '회의실': null,
   };
   for (const [text, want] of Object.entries(cases)) assert.equal(t(text), want, text);
+});
+
+test('날짜 칸에 적은 글', () => {
+  const read = (t) => { const r = when.readDate(t, WED); return r && (r.end > r.start ? `${r.start}~${r.end}` : r.start); };
+  const cases = {
+    '12/24': '2026-12-24', '1224': '2026-12-24', '12.24': '2026-12-24', '12-24': '2026-12-24', '12 24': '2026-12-24',
+    '24': '2026-12-24', '3': '2027-01-03', '20270104': '2027-01-04', '2027. 1. 4.': '2027-01-04',
+    '내일': '2026-12-17', '다음 주 금요일': '2026-12-25', '금': '2026-12-18', '담주 월': '2026-12-21', '금요일': '2026-12-18',
+    '24~26': '2026-12-24~2026-12-26', '24-26일': '2026-12-24~2026-12-26', '12/24~12/26': '2026-12-24~2026-12-26',
+    '12/30~1/2': '2026-12-30~2027-01-02', '24일부터 26일까지': '2026-12-24~2026-12-26',
+    '1332': null, '2/30': null, '아무 때나': null, '': null,
+  };
+  for (const [text, want] of Object.entries(cases)) assert.equal(read(text), want, text);
+});
+
+test('시간 칸에 적은 글', () => {
+  const cases = [
+    ['9', 'start', '09:00'], ['7시', 'start', '07:00'], ['830', 'start', '08:30'], ['1시', 'start', '13:00'], ['8시 반', 'start', '08:30'],
+    ['6', 'end', '18:00'], ['6시 30분', 'end', '18:30'], ['9시', 'end', '21:00'], ['1830', 'end', '18:30'], ['18:30', 'end', '18:30'], ['오전 10시', 'end', '10:00'],
+    ['3', '', '15:00'], ['10시 반', '', '10:30'], ['09:00', 'end', '09:00'], ['오후 세시', '', '15:00'], ['12', 'end', '12:00'],
+    ['25시', '', null], ['9:75', '', null], ['아침', '', null], ['', '', null],
+  ];
+  for (const [text, lean, want] of cases) assert.equal(when.readTime(text, lean), want, `${text} ${lean}`);
+});
+
+test('칸에 보이는 글을 다시 읽어도 값이 같다', () => {
+  for (let m = 0; m < 1440; m += 10) {
+    const t = when.toHhmm(m);
+    for (const lean of ['', 'start', 'end']) assert.equal(when.readTime(when.formatTime(t), lean), t);
+  }
+  for (let i = 0; i < 60; i += 1) {
+    const d = when.addDays('2026-11-20', i);
+    const shown = (d.startsWith('2026') ? '' : '2027년 ') + when.formatDate(d);
+    assert.equal(when.readDate(shown, WED).start, d);
+  }
 });

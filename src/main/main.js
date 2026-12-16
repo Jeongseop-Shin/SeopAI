@@ -6,7 +6,7 @@ const {
 } = require('electron');
 
 const paths = require('./paths');
-const when = require('./when');
+const when = require('../shared/when');
 const ollama = require('./ollama');
 const { settings, todos, slips, validDate, validTime } = require('./store');
 const { readCommand, readMessage, readTodo } = require('./interpret');
@@ -149,8 +149,8 @@ function checkRoom(f) {
     title: String(f.title || '').trim().slice(0, 60),
     room: String(f.room || '').trim().slice(0, 40),
   };
-  if (!out.date) throw new Error('날짜를 골라 주세요.');
-  if (!out.start || !out.end) throw new Error('시간을 골라 주세요.');
+  if (!out.date) throw new Error('날짜를 적어 주세요.');
+  if (!out.start || !out.end) throw new Error('시간을 적어 주세요.');
   if (out.end <= out.start) throw new Error('끝나는 시간이 시작보다 빨라요.');
   if (out.date < when.today()) throw new Error('이미 지난 날짜예요.');
   return out;
@@ -164,7 +164,7 @@ function checkLeave(f) {
   };
   out.endDate = /반차/.test(out.type) ? out.date : validDate(f.endDate) || out.date;
   if (!out.type) throw new Error('휴가 종류를 골라 주세요.');
-  if (!out.date) throw new Error('날짜를 골라 주세요.');
+  if (!out.date) throw new Error('날짜를 적어 주세요.');
   if (out.endDate < out.date) throw new Error('끝나는 날이 시작일보다 빨라요.');
   return out;
 }

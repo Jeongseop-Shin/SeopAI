@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const paths = require('./paths');
-const { makeDate } = require('./when');
+const { makeDate } = require('../shared/when');
 
 function readJson(file, fallback) {
   try {
@@ -46,8 +46,9 @@ const settings = {
     }
     if ('model' in patch) next.model = String(patch.model || '');
     if ('seal' in patch) next.seal = String(patch.seal || '').trim().slice(0, 4) || DEFAULTS.seal;
-    if ('workStart' in patch) next.workStart = validTime(patch.workStart) || DEFAULTS.workStart;
-    if ('workEnd' in patch) next.workEnd = validTime(patch.workEnd) || DEFAULTS.workEnd;
+    if ('workStart' in patch) next.workStart = validTime(patch.workStart);
+    if ('workEnd' in patch) next.workEnd = validTime(patch.workEnd);
+    if (!next.workStart || !next.workEnd) throw new Error('출근과 퇴근 시간을 적어 주세요.');
     if (next.workEnd <= next.workStart) throw new Error('퇴근 시간이 출근 시간보다 늦어야 해요.');
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     if (!next.practice && !next.daouUrl) throw new Error('실제로 쓰려면 다우오피스 주소가 필요해요.');

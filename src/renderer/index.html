@@ -90,8 +90,8 @@
         <fieldset>
           <legend>하루</legend>
           <div class="pair">
-            <label>출근 <input type="time" id="set-start" required></label>
-            <label>퇴근 <input type="time" id="set-end" required></label>
+            <label id="set-start">출근</label>
+            <label id="set-end">퇴근</label>
           </div>
           <label>화면 밝기
             <select id="set-look">
@@ -166,7 +166,9 @@
     </form>
   </aside>
 
+  <script src="../shared/when.js"></script>
   <script src="js/dom.js"></script>
+  <script src="js/fields.js"></script>
   <script src="js/scene.js"></script>
   <script src="js/todos.js"></script>
   <script src="js/calendar.js"></script>

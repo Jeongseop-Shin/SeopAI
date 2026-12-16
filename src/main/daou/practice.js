@@ -1,6 +1,6 @@
 'use strict';
 // 연습 모드용 가짜 회의실. 실제 다우오피스에는 아무것도 보내지 않는다.
-const { toMin } = require('../when');
+const { toMin } = require('../../shared/when');
 
 const ROOMS = [
   { name: '연습실 A', seats: 4 },

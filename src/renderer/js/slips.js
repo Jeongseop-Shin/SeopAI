@@ -9,36 +9,17 @@ const STATUS = { practice: '연습', handed: '다우오피스에서 마무리 �
 const row = (label, ...fields) => el('div', { className: 'row' }, el('span', { textContent: label }), el('div', {}, ...fields));
 const seal = () => el('span', { className: 'seal', textContent: sealText(S.settings.seal) });
 
-function dateInput(value, label) {
-  const input = el('input', { type: 'date', value, ariaLabel: label });
-  const day = el('span', { className: 'dim' });
-  const show = () => {
-    day.textContent = input.value ? `${dayOf(input.value)}요일` : '';
-    input.classList.toggle('missing', !input.value);
-  };
-  input.addEventListener('input', show);
-  show();
-  return { input, day };
-}
-function timeInput(value, label) {
-  const input = el('input', { type: 'time', value, step: 600, ariaLabel: label });
-  const show = () => input.classList.toggle('missing', !input.value);
-  input.addEventListener('input', show);
-  show();
-  return input;
-}
-
 function roomForm({ fields, practice }) {
-  const date = dateInput(fields.date, '날짜');
-  const start = timeInput(fields.start, '시작 시간');
-  const end = timeInput(fields.end, '끝나는 시간');
+  const date = dateField(fields.date, '날짜');
+  const start = timeField(fields.start, '시작 시간');
+  const end = timeField(fields.end, '끝나는 시간');
   const people = el('input', { type: 'number', min: 1, max: 500, value: fields.people, ariaLabel: '인원', placeholder: '0' });
   const title = el('input', { type: 'text', value: fields.title, maxLength: 60, placeholder: '비워도 돼요', ariaLabel: '회의 이름' });
   const group = `room-${crypto.randomUUID()}`;
   const box = el('div', { className: 'rooms' });
   const typed = el('input', { type: 'text', maxLength: 40, placeholder: '원하는 곳 (비워도 돼요)', ariaLabel: '회의실' });
   const read = () => ({
-    date: date.input.value, start: start.value, end: end.value, people: people.value, title: title.value,
+    date: date.value, start: start.value, end: end.value, people: people.value, title: title.value,
     room: practice ? box.querySelector('input:checked')?.value || '' : typed.value,
   });
 
@@ -52,7 +33,7 @@ function roomForm({ fields, practice }) {
       const pick = rooms.find((r) => r.free && r.name === before) || rooms.find((r) => r.free);
       nodes = rooms.map((r) => el('label', {},
         el('input', { type: 'radio', name: group, value: r.name, disabled: !r.free, checked: r === pick }),
-        el('span', { title: r.free ? '' : '이미 차 있어요' }, r.name, el('small', { textContent: r.free ? `${r.seats}인` : '사용 중' }))));
+        el('span', { title: r.free ? '' : '이미 차 있어요' }, r.name, el('small', { textContent: r.free ? `${r.seats}인` : '찼어요' }))));
       if (!rooms.length) nodes = [el('span', { className: 'dim', textContent: '이 인원이 들어갈 회의실이 없어요.' })];
     } catch (err) {
       nodes = [el('span', { className: 'dim', textContent: err.message })];
@@ -60,34 +41,43 @@ function roomForm({ fields, practice }) {
     if (my === turn) box.replaceChildren(...nodes);
   }
   if (practice) {
-    for (const input of [date.input, start, end, people]) input.addEventListener('input', loadRooms);
+    for (const field of [date, start, end]) field.onChange = loadRooms;
+    people.addEventListener('input', loadRooms);
     loadRooms();
   }
   return {
     read,
-    rows: [row('날짜', date.input, date.day), row('시간', start, '~', end), row('인원', people, '명'),
+    problem: () => date.problem() || start.problem() || end.problem(),
+    rows: [row('날짜', date.node), row('시간', start.node, '~', end.node), row('인원', people, '명'),
       row('회의실', practice ? box : typed), row('이름', title)],
   };
 }
 
 function leaveForm({ fields }) {
-  const start = dateInput(fields.date, '시작일');
-  const end = dateInput(fields.endDate, '종료일');
+  let spanEnd = ''; // 시작일 칸에 "24~26일"처럼 적었을 때의 끝나는 날
+  const start = dateField(fields.date, '시작일', { onRange: (last) => { spanEnd = last; } });
+  const end = dateField(fields.endDate, '종료일');
   const type = el('select', { ariaLabel: '휴가 종류' },
     ...['연차', '오전 반차', '오후 반차', '병가'].map((t) => el('option', { value: t, textContent: t, selected: t === fields.type })));
   const reason = el('input', { type: 'text', value: fields.reason, maxLength: 100, placeholder: '비워도 돼요', ariaLabel: '사유' });
-  const until = row('까지', end.input, end.day);
+  const until = row('까지', end.node);
   const show = () => { until.hidden = type.value.includes('반차'); };
   type.addEventListener('input', show);
   show();
-  start.input.addEventListener('change', () => {
-    if (end.input.value && end.input.value >= start.input.value) return;
-    end.input.value = start.input.value;
-    end.input.dispatchEvent(new Event('input'));
-  });
+  let before = start.value;
+  start.input.addEventListener('input', () => { if (!/~|-|부터/.test(start.input.value)) spanEnd = ''; });
+  start.onCommit = (date) => {
+    if (!date) return;
+    // 하루짜리였으면 종료일도 같이 움직이고, 기간이었으면 그대로 둔다.
+    if (spanEnd > date) end.set(spanEnd);
+    else if (!end.value || end.value < date || end.value === before) end.set(date);
+    before = date;
+    spanEnd = '';
+  };
   return {
-    read: () => ({ date: start.input.value, endDate: end.input.value, type: type.value, reason: reason.value }),
-    rows: [row('종류', type), row('날짜', start.input, start.day), until, row('사유', reason)],
+    read: () => ({ date: start.value, endDate: end.value, type: type.value, reason: reason.value }),
+    problem: () => start.problem() || (until.hidden ? '' : end.problem()),
+    rows: [row('종류', type), row('날짜', start.node), until, row('사유', reason)],
   };
 }
 
@@ -110,7 +100,8 @@ function slipCard(slip) {
   });
 
   go.onclick = async () => {
-    error.textContent = '';
+    error.textContent = form.problem();
+    if (error.textContent) return;
     const fields = form.read();
     lock(true);
     try {

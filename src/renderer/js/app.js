@@ -52,11 +52,16 @@ document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () =
 
 // -------------------------------------------------------------------- 설정
 
+const workStart = timeField('09:00', '출근 시간', { lean: 'start' });
+const workEnd = timeField('18:00', '퇴근 시간', { lean: 'end' });
+$('set-start').append(workStart.node);
+$('set-end').append(workEnd.node);
+
 async function fillSettings() {
   await refresh();
   const { settings, model } = S;
-  $('set-start').value = settings.workStart;
-  $('set-end').value = settings.workEnd;
+  workStart.set(settings.workStart);
+  workEnd.set(settings.workEnd);
   $('set-look').value = settings.look;
   $('set-practice').checked = settings.practice;
   $('set-url').value = settings.daouUrl;
@@ -76,9 +81,10 @@ $('open-daou').onclick = async () => {
 };
 $('settings-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('settings-error').textContent = '';
+  $('settings-error').textContent = workStart.problem() || workEnd.problem();
+  if ($('settings-error').textContent) return;
   const patch = {
-    workStart: $('set-start').value, workEnd: $('set-end').value, look: $('set-look').value,
+    workStart: workStart.value, workEnd: workEnd.value, look: $('set-look').value,
     practice: $('set-practice').checked, daouUrl: $('set-url').value, seal: $('set-seal').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;

@@ -1,7 +1,7 @@
 'use strict';
 /* 모든 화면이 같이 쓰는 도구와 상태. */
 const $ = (id) => document.getElementById(id);
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+const { WEEK, addDays, mondayOf, toMin } = when;
 
 /** 메인 프로세스에서 받아 온 값. 화면은 항상 이 값만 보고 그린다. */
 const S = { today: '', settings: {}, todos: [], slips: [], model: { running: false, list: [], current: '' } };
@@ -19,12 +19,9 @@ function el(tag, props = {}, ...children) {
 
 const noon = (ymd) => new Date(`${ymd}T12:00:00Z`);
 const dayOf = (ymd) => WEEK[noon(ymd).getUTCDay()];
-const addDays = (ymd, n) => new Date(noon(ymd).getTime() + n * 864e5).toISOString().slice(0, 10);
-const mondayOf = (ymd) => addDays(ymd, -((noon(ymd).getUTCDay() + 6) % 7));
 const parts = (ymd) => ymd.split('-').map(Number);
 const shortDate = (ymd) => `${parts(ymd)[1]}/${parts(ymd)[2]} (${dayOf(ymd)})`;
 const longDate = (ymd) => `${parts(ymd)[1]}월 ${parts(ymd)[2]}일 ${dayOf(ymd)}요일`;
-const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const whenText = (item) => [item.date && shortDate(item.date), item.time].filter(Boolean).join(' ');
 
 /** 네 글자까지 새기는 도장. 세 글자부터는 두 줄로 나눈다. */

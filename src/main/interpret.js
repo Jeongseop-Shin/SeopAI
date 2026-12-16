@@ -5,7 +5,7 @@
  * 순서: 규칙이 먼저 읽고, 로컬 모델은 규칙이 못 채운 칸만 채운다.
  * 모델이 꺼져 있어도 기본 기능은 그대로 돌아간다.
  */
-const when = require('./when');
+const when = require('../shared/when');
 
 const INTENTS = {
   leave: /연차|반차|휴가|월차|병가/,
@@ -88,7 +88,7 @@ async function readCommand(text, { base, ask }) {
     dates = when.parseDates(guess.date_text, base);
     if (dates) notes.push('날짜는 모델이 짐작한 값이에요. 맞는지 확인하세요.');
   }
-  if (!dates) notes.push('날짜를 못 찾았어요. 직접 골라 주세요.');
+  if (!dates) notes.push('날짜를 못 찾았어요. 직접 적어 주세요.');
   else if (when.findDates(src, base).some((d) => d.date < dates.start || d.date > dates.end)) {
     notes.push('날짜가 여러 개라 처음 것만 넣었어요.');
   }
@@ -110,7 +110,7 @@ async function readCommand(text, { base, ask }) {
 
   let times = when.parseTimes(src);
   if (!times && guess?.time_text) times = when.parseTimes(guess.time_text);
-  if (!times) notes.push('시간을 못 찾았어요. 직접 골라 주세요.');
+  if (!times) notes.push('시간을 못 찾았어요. 직접 적어 주세요.');
   const people = src.match(/(\d{1,3})\s*(?:명|인(?![가-힣])|인실|사람)/);
   return {
     intent, notes,
