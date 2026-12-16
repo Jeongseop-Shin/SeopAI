@@ -1,0 +1,86 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readCommand, readMessage } = require('../src/main/interpret');
+
+const base = '2026-12-16';
+const cmd = (text, ask = null) => readCommand(text, { base, ask });
+
+test('회의실 예약', async () => {
+  const r = await cmd('금요일 3시 6명 회의실 잡아줘');
+  assert.equal(r.intent, 'room');
+  assert.deepEqual(r.fields, { date: '2026-12-18', start: '15:00', end: '16:00', people: 6, title: '' });
+  assert.deepEqual(r.notes, []);
+});
+
+test('빠진 값은 비워 두고 알려 준다', async () => {
+  const r = await cmd('회의실 잡아줘');
+  assert.equal(r.fields.date, '');
+  assert.equal(r.notes.length, 2);
+});
+
+test('휴가', async () => {
+  assert.deepEqual((await cmd('12월 24일 오후 반차 써줘')).fields,
+    { date: '2026-12-24', endDate: '2026-12-24', type: '오후 반차', reason: '' });
+  assert.deepEqual((await cmd('24일부터 26일까지 연차')).fields,
+    { date: '2026-12-24', endDate: '2026-12-26', type: '연차', reason: '' });
+});
+
+test('날짜가 여러 개면 알려 준다', async () => {
+  assert.match((await cmd('23일 28일 연차')).notes.join(), /여러 개/);
+});
+
+test('취소, 조회, 메일은 새 신청으로 만들지 않는다', async () => {
+  assert.equal((await cmd('금요일 회의실 예약 취소해줘')).unsupported, 'change');
+  assert.equal((await cmd('연차 며칠 남았어?')).unsupported, 'ask');
+  assert.equal((await cmd('김대리한테 메일 보내줘')).unsupported, 'connect');
+  assert.equal((await cmd('점심 뭐 먹지')).intent, 'other');
+});
+
+test('모델은 규칙이 찾은 날짜를 바꿀 수 없다', async () => {
+  const ask = async () => ({ intent: 'room', date_text: '12월 31일', time_text: '9시', title: '지어낸 회의', reason: '' });
+  const r = await cmd('금요일 3시 회의실', ask);
+  assert.equal(r.fields.date, '2026-12-18');
+  assert.equal(r.fields.start, '15:00');
+  assert.equal(r.fields.title, '');
+});
+
+test('모델이 빈칸을 채우면 확인하라고 알린다', async () => {
+  const ask = async () => ({ intent: 'leave', date_text: '12월 25일', time_text: '', title: '', reason: '가족 여행' });
+  const r = await cmd('크리스마스에 가족 여행이라 쉴래', ask);
+  assert.equal(r.intent, 'leave');
+  assert.equal(r.fields.date, '2026-12-25');
+  assert.equal(r.fields.reason, '가족 여행');
+  assert.match(r.notes.join(), /짐작/);
+});
+
+test('모델이 실패해도 규칙으로 계속한다', async () => {
+  const r = await cmd('금요일 3시 회의실', async () => { throw new Error('꺼짐'); });
+  assert.equal(r.fields.date, '2026-12-18');
+});
+
+const MESSAGE = `안녕하세요, 고생 많으십니다.
+3분기 실적 보고서 초안은 금요일까지 공유 부탁드립니다.
+그리고 다음 주 화요일 오후 2시 킥오프 회의 참석해 주세요.
+감사합니다.`;
+
+test('메시지 정리: 규칙', async () => {
+  const { items, engine } = await readMessage(MESSAGE, { base, ask: null });
+  assert.equal(engine, 'rule');
+  assert.deepEqual(items.map((i) => [i.date, i.time]), [['2026-12-18', null], ['2026-12-22', '14:00']]);
+});
+
+test('메시지 정리: 모델이 지어낸 날짜는 버린다', async () => {
+  const ask = async () => ({ items: [
+    { task: '보고서 초안 공유', due_text: '금요일까지' },
+    { task: '킥오프 회의 참석', due_text: '12월 30일' },
+  ] });
+  const { items, engine } = await readMessage(MESSAGE, { base, ask });
+  assert.equal(engine, 'model');
+  assert.deepEqual(items.map((i) => i.date), ['2026-12-18', null]);
+});
+
+test('메시지를 받은 날을 기준으로 계산한다', async () => {
+  const { items } = await readMessage('내일까지 회신 부탁드립니다.', { base: '2026-12-10', ask: null });
+  assert.equal(items[0].date, '2026-12-11');
+});

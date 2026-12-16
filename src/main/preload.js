@@ -1,0 +1,14 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel',
+  'addTodos', 'setDone', 'clearDone', 'saveSettings', 'openDaou'];
+
+const api = Object.fromEntries(NAMES.map((name) => [name, async (...args) => {
+  const { value, error } = await ipcRenderer.invoke(name, ...args);
+  if (error) throw new Error(error);
+  return value;
+}]));
+api.onFocusInput = (run) => { ipcRenderer.on('focus-input', () => run()); };
+
+contextBridge.exposeInMainWorld('seop', api);

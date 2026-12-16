@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'">
+  <title>SeopAI</title>
+  <link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-sans-kr/400.css">
+  <link rel="stylesheet" href="../../node_modules/@fontsource/ibm-plex-sans-kr/600.css">
+  <link rel="stylesheet" href="../../node_modules/@fontsource/gowun-batang/700.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="desk">
+    <header class="bar">
+      <strong>SeopAI</strong>
+      <span class="status" id="status"></span>
+      <button type="button" class="plain" id="open-settings">설정</button>
+    </header>
+
+    <section class="log" id="log" aria-live="polite" aria-label="대화">
+      <div class="blank" id="blank">
+        <h1 id="blank-date"></h1>
+        <p>시킬 일을 적거나, 받은 메시지를 붙여넣으세요.</p>
+        <div class="tries">
+          <button type="button" data-try="ask">금요일 3시 6명 회의실 잡아줘</button>
+          <button type="button" data-try="ask">다음 주 목요일 오후 반차</button>
+          <button type="button" data-try="digest">받은 메시지에서 할 일 뽑기</button>
+        </div>
+      </div>
+    </section>
+
+    <form class="composer" id="composer">
+      <div class="modes" role="radiogroup" aria-label="입력 방식">
+        <label><input type="radio" name="mode" value="ask" checked><span>시키기</span></label>
+        <label><input type="radio" name="mode" value="digest"><span>메시지 정리</span></label>
+        <label class="received" id="received-wrap" hidden>받은 날
+          <input type="date" id="received">
+        </label>
+      </div>
+      <div class="entry">
+        <textarea id="input" rows="1" aria-label="입력"></textarea>
+        <button type="submit" class="pen" id="send">보내기</button>
+      </div>
+    </form>
+  </main>
+
+  <aside class="side" aria-label="할 일">
+    <h2>할 일</h2>
+    <div id="todos"></div>
+  </aside>
+
+  <dialog id="settings">
+    <form id="settings-form">
+      <h2>설정</h2>
+      <label class="check">
+        <input type="checkbox" id="set-practice">
+        <span>연습 모드<small>가짜 회의실로 시험해요. 다우오피스에는 아무것도 보내지 않아요.</small></span>
+      </label>
+      <label>다우오피스 주소
+        <input type="text" id="set-url" placeholder="https://회사이름.daouoffice.com" spellcheck="false">
+      </label>
+      <label>로컬 모델
+        <select id="set-model"></select>
+        <small id="model-help"></small>
+      </label>
+      <label>도장에 새길 글자
+        <input type="text" id="set-seal" maxlength="4">
+      </label>
+      <p class="error" id="settings-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="plain" id="open-daou">다우오피스 열기</button>
+        <span class="grow"></span>
+        <button type="button" class="plain" id="settings-close">닫기</button>
+        <button type="submit" class="pen">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
