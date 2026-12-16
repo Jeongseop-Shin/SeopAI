@@ -116,7 +116,8 @@ const todos = {
 
 /**
  * 도장을 찍은 신청서 기록.
- * status: practice(연습), handed(다우오피스로 넘김, 마무리는 사람이), done(마무리했다고 표시함)
+ * status: practice(연습), booked(예약됨), cancelled(취소함), unsure(눌렀지만 확인 못 함),
+ *         handed(다우오피스로 넘김, 마무리는 사람이), done(마무리했다고 표시함)
  */
 const slips = {
   list: () => readJson(paths.slipsFile(), []),
@@ -126,7 +127,12 @@ const slips = {
     return next;
   },
   setDone(id, done) {
-    const next = slips.list().map((s) => (s.id === id && s.status !== 'practice' ? { ...s, status: done ? 'done' : 'handed' } : s));
+    const next = slips.list().map((s) => (s.id === id && ['handed', 'unsure', 'done'].includes(s.status) ? { ...s, status: done ? 'done' : 'handed' } : s));
+    writeJson(paths.slipsFile(), next);
+    return next;
+  },
+  cancelled(id) {
+    const next = slips.list().map((s) => (s.id === id ? { ...s, status: 'cancelled' } : s));
     writeJson(paths.slipsFile(), next);
     return next;
   },

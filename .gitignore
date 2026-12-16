@@ -1,13 +1,9 @@
 node_modules/
 dist/
 
-# 녹화 파일에는 회사 화면 정보가 들어간다
-recordings/
-
 # 로그인 정보가 실수로 올라가지 않게 막는다
 auth*.json
 *.storage.json
-daou-profile/
 .env*
 
 *.log

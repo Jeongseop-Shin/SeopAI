@@ -71,7 +71,7 @@ const COMMAND_SYSTEM = `너는 회사원의 요청을 분류한다. JSON으로�
 intent: room(회의실 예약), leave(휴가 신청), mail(메일 보내기), teams(Teams 메시지 보내기), other(그 외)
 date_text: 요청에 나온 날짜. 직접 계산하지 말고 "다음 주 금요일"처럼 그대로 적는다. "크리스마스"처럼 이름으로 부른 날은 "12월 25일"로 적는다. 없으면 빈 문자열.
 time_text: 요청에 나온 시간. 없으면 빈 문자열.
-title: 회의 이름. 요청에 있을 때만 적는다.
+title: 회의 이름이나 목적. 요청에 있을 때만 적는다.
 reason: 휴가 사유. 요청에 있을 때만 적는다.
 요청에 없는 내용은 절대 지어내지 않는다.
 형식: {"intent":"room","date_text":"","time_text":"","title":"","reason":""}`;
@@ -141,6 +141,7 @@ async function readCommand(text, { base, ask, work }) {
       end: times?.end || '',
       people: people ? +people[1] : '',
       title: quoted(guess?.title),
+      visit: /외부|손님|고객사|거래처|면접/.test(src) ? '외부손님미팅' : '내부미팅',
     },
   };
 }

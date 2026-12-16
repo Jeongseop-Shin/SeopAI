@@ -81,7 +81,7 @@ app.whenReady().then(() => {
 });
 app.on('second-instance', show);
 app.on('before-quit', () => { quitting = true; });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); live.close(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); });
 
 // ---------------------------------------------------------------- 요청 처리
 
@@ -105,7 +105,7 @@ async function asker() {
 const pending = new Map();
 
 const UNSUPPORTED = {
-  change: '취소나 변경은 아직 못 해요. 다우오피스에서 직접 바꿔 주세요.',
+  change: '말로 취소하거나 바꾸는 건 아직 못 해요. SeopAI로 잡은 회의실은 신청함에서 취소할 수 있고, 나머지는 다우오피스에서 바꿔 주세요.',
   ask: '조회는 아직 못 해요. 다우오피스에서 확인해 주세요.',
   mail: '메일은 아직 연결 전이에요. IT팀 승인이 나면 붙일 수 있어요.',
   teams: 'Teams는 아직 연결 전이에요. IT팀 승인이 나면 붙일 수 있어요.',
@@ -139,21 +139,32 @@ function blankSlip(type) {
   if (type !== 'room') throw new Error('없는 신청서예요.');
   const hour = new Date().getHours() + 1;
   return openSlip('room', hour < 23
-    ? { date, start: when.toHhmm(hour * 60), end: when.toHhmm(hour * 60 + 60), people: '', title: '' }
-    : { date: when.addDays(date, 1), start: '10:00', end: '11:00', people: '', title: '' });
+    ? { date, start: when.toHhmm(hour * 60), end: when.toHhmm(hour * 60 + 60), people: '', title: '', visit: '' }
+    : { date: when.addDays(date, 1), start: '10:00', end: '11:00', people: '', title: '', visit: '' });
 }
 
-function checkRoom(f) {
+function checkTime(f) {
   const out = {
     date: validDate(f.date), start: validTime(f.start), end: validTime(f.end),
     people: Math.min(Math.max(parseInt(f.people, 10) || 0, 0), 500),
-    title: String(f.title || '').trim().slice(0, 60),
-    room: String(f.room || '').trim().slice(0, 40),
   };
   if (!out.date) throw new Error('날짜를 적어 주세요.');
   if (!out.start || !out.end) throw new Error('시간을 적어 주세요.');
   if (out.end <= out.start) throw new Error('끝나는 시간이 시작보다 빨라요.');
   if (out.date < when.today()) throw new Error('이미 지난 날짜예요.');
+  return out;
+}
+/** 인원, 구분, 목적은 다우오피스 예약 양식의 필수 항목이다. */
+function checkRoom(f) {
+  const out = {
+    ...checkTime(f),
+    visit: f.visit === '외부손님미팅' ? '외부손님미팅' : '내부미팅',
+    title: String(f.title || '').replace(/\s+/g, ' ').trim().slice(0, 100),
+    roomId: String(f.roomId || ''),
+  };
+  if (!out.roomId) throw new Error('회의실을 골라 주세요.');
+  if (!out.people) throw new Error('참석 인원을 적어 주세요.');
+  if (!out.title) throw new Error('목적을 적어 주세요.');
   return out;
 }
 
@@ -185,6 +196,40 @@ function spanText(f) {
   return f.start ? `${when.formatDate(f.date)} ${f.start}~${f.end}` : when.formatDate(f.date);
 }
 
+const LEAVE_PAGE = '/ehr/app/leave/my-leave-status';
+
+/** 로그인이 풀렸으면 로그인 창을 띄우고, 오류는 그대로 화면에 알린다. */
+function askLogin(err) {
+  if (err.needLogin) openLogin();
+  throw err;
+}
+function openLogin() {
+  live.login(settings.get().daouUrl, () => {
+    win.webContents.send('daou-ready');
+    win.show();
+  });
+}
+
+async function roomsFor(fields) {
+  const cfg = settings.get();
+  const want = checkTime(fields);
+  if (cfg.practice) return practice.rooms(want);
+  try {
+    return await live.rooms(cfg.daouUrl, want);
+  } catch (err) {
+    if (err.needLogin) return { rooms: [], pick: '', login: true };
+    throw err;
+  }
+}
+
+/** SeopAI로 잡은 예약만 취소할 수 있다. */
+async function cancelBooking(id) {
+  const slip = slips.list().find((s) => s.id === id);
+  if (slip?.status !== 'booked' || !slip.reservationId) throw new Error('취소할 수 있는 예약이 아니에요.');
+  await live.cancel(settings.get().daouUrl, slip.reservationId).catch(askLogin);
+  return slips.cancelled(id);
+}
+
 async function approve(id, fields) {
   const job = pending.get(id);
   if (!job) throw new Error('이미 처리한 신청이에요.');
@@ -194,16 +239,19 @@ async function approve(id, fields) {
     const f = checkRoom(fields);
     const line = `${when.formatDate(f.date)} ${f.start}~${f.end}`;
     if (cfg.practice) {
-      practice.book(f);
+      const { room } = practice.book(f);
       pending.delete(id);
-      slips.add({ type: 'room', fields: f, status: 'practice' });
-      return { text: `연습으로 ${f.room}를 ${line}에 잡았어요. 실제 예약은 아니에요.` };
+      slips.add({ type: 'room', fields: { ...f, room }, status: 'practice' });
+      return { text: `연습으로 ${room}를 ${line}에 잡았어요. 실제 예약은 아니에요.` };
     }
-    clipboard.writeText([f.title || '회의', line, f.people && `${f.people}명`, f.room].filter(Boolean).join('\n'));
-    await live.open(cfg.daouUrl);
-    pending.delete(id);
-    slips.add({ type: 'room', fields: f, status: 'handed' });
-    return { text: '다우오피스를 열고 내용을 복사해 뒀어요. 예약은 아직 안 됐으니 그 화면에서 마무리해 주세요.' };
+    const done = await live.book(cfg.daouUrl, f).catch(askLogin);
+    pending.delete(id); // 확인을 누른 뒤에는 다시 누를 수 없게 해서 두 번 예약되는 일을 막는다
+    slips.add({ type: 'room', fields: { ...f, room: done.room }, status: done.unsure ? 'unsure' : 'booked', reservationId: done.id || '' });
+    if (done.unsure) {
+      live.show(cfg.daouUrl, done.path);
+      return { text: `예약을 눌렀지만 잡혔는지 확인하지 못했어요. 열린 다우오피스 창에서 확인해 주세요.\n${line}, ${done.room}` };
+    }
+    return { text: `예약했어요. 다우오피스 목록에서도 확인했어요.\n${line}, ${done.room}` };
   }
 
   const f = checkLeave(fields, cfg);
@@ -213,7 +261,7 @@ async function approve(id, fields) {
     return { text: `연습으로 ${spanText(f)} ${f.type} 신청서를 썼어요. 실제로 올라가지 않았어요.` };
   }
   clipboard.writeText([`${f.type} 신청`, spanText(f), f.reason].filter(Boolean).join('\n'));
-  await live.open(cfg.daouUrl);
+  live.show(cfg.daouUrl, LEAVE_PAGE);
   pending.delete(id);
   slips.add({ type: 'leave', fields: f, status: 'handed' });
   return { text: '다우오피스를 열고 내용을 복사해 뒀어요. 아직 상신 전이니 그 화면에서 직접 올려 주세요.' };
@@ -228,7 +276,9 @@ const api = {
   digest: async (text, received) => readMessage(String(text).slice(0, 20000), {
     base: validDate(received) || when.today(), ask: await asker(),
   }),
-  rooms: (fields) => practice.rooms(checkRoom(fields)),
+  rooms: (fields) => roomsFor(fields || {}),
+  login: () => { openLogin(); },
+  cancelBooking: (id) => cancelBooking(String(id)),
   approve: (id, fields) => approve(String(id), fields || {}),
   blankSlip: (type) => blankSlip(type),
   cancel: (id) => pending.delete(String(id)),
@@ -250,7 +300,7 @@ const api = {
     if (TITLE_BAR[look]) win.setTitleBarOverlay?.(TITLE_BAR[look]);
   },
   saveSettings: (patch) => settings.save(patch || {}),
-  openDaou: async () => { await live.open(settings.get().daouUrl); return true; },
+  openDaou: () => { live.show(settings.get().daouUrl); },
 };
 for (const [name, run] of Object.entries(api)) {
   ipcMain.handle(name, async (event, ...args) => {

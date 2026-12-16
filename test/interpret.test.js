@@ -10,7 +10,7 @@ const cmd = (text, ask = null) => readCommand(text, { base, ask, work });
 test('회의실 예약', async () => {
   const r = await cmd('금요일 3시 6명 회의실 잡아줘');
   assert.equal(r.intent, 'room');
-  assert.deepEqual(r.fields, { date: '2026-12-18', start: '15:00', end: '16:00', people: 6, title: '' });
+  assert.deepEqual(r.fields, { date: '2026-12-18', start: '15:00', end: '16:00', people: 6, title: '', visit: '내부미팅' });
   assert.deepEqual(r.notes, []);
 });
 

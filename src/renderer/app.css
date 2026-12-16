@@ -220,9 +220,9 @@ details > button { margin: 6px 0 0 -12px; }
 .day-panel h2 { font-size: 19px; font-weight: 800; margin-bottom: 10px; }
 .day-panel .add { margin-bottom: 8px; }
 .day-panel .go { padding-inline: 12px; }
-.booked { padding: 7px 10px; margin-bottom: 5px; border-radius: 8px; font-weight: 650; background: var(--room-soft); color: var(--room); }
-.booked.leave { background: var(--leave-soft); color: var(--leave); }
-.booked b { margin-right: 6px; }
+.plan { padding: 7px 10px; margin-bottom: 5px; border-radius: 8px; font-weight: 650; background: var(--room-soft); color: var(--room); }
+.plan.leave { background: var(--leave-soft); color: var(--leave); }
+.plan b { margin-right: 6px; }
 
 /* ------------------------------------------------------------ 신청함 */
 #slips { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; padding: 0 32px 40px; }
@@ -232,10 +232,14 @@ details > button { margin: 6px 0 0 -12px; }
 .record.leave .kind { background: var(--leave-soft); color: var(--leave); }
 .record h3 { font-size: 19px; font-weight: 800; line-height: 1.35; }
 .record .state { margin-top: 5px; font-size: 14px; font-weight: 700; }
-.record.handed .state { color: var(--bad); }
+.record.handed .state, .record.unsure .state { color: var(--bad); }
+.record.booked .state { color: var(--room); }
+.record.cancelled h3 { text-decoration: line-through; }
+.record.cancelled .seal { opacity: .45; }
+.record .ask { margin-right: auto; font-size: 14px; font-weight: 650; }
 .record.practice .state { color: var(--ink-2); }
 .record.practice .seal { opacity: .45; }
-.record .actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+.record .actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; }
 
 /* ------------------------------------------------------------ 설정 */
 #settings-form { display: grid; gap: 30px; max-width: 520px; padding: 4px 32px 0; }
@@ -312,10 +316,15 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .rooms input:checked + span { background: var(--c); border-color: var(--c); color: var(--paper); }
 .rooms input:disabled:not(:checked) + span { background: var(--soft); border-color: transparent; color: var(--ink-2); font-weight: 450; }
 .rooms input:focus-visible + span { outline: 2.5px solid var(--focus); outline-offset: 2px; }
+.rooms.wide { grid-template-columns: minmax(0, 1fr) !important; }
+.rooms.wide label > span { flex-direction: column; align-items: stretch; gap: 0; white-space: normal; line-height: 1.4; }
+.rooms .go { justify-self: start; }
+.spans.two { grid-template-columns: 1fr 1fr; width: 100%; margin: 3px 0; }
+
 /* 쉬는 시간 고르기 */
 .spans { display: grid; grid-template-columns: 1fr 1fr 1fr 1.45fr; gap: 3px; margin: 6px 0; padding: 3px; border-radius: 11px; background: var(--soft); }
 .spans label { position: relative; cursor: pointer; text-align: center; }
-.spans input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.spans input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0 !important; cursor: pointer; }
 .spans span { display: block; padding: 5px 2px; border-radius: 8px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
 .spans input:checked + span { background: var(--c); color: var(--paper); font-weight: 750; }
 .spans input:focus-visible + span { outline: 2.5px solid var(--focus); outline-offset: 1px; }
@@ -333,6 +342,7 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .lengths [aria-pressed=true] { background: var(--c-soft) !important; color: var(--c) !important; }
 .slip.done .spans label:not(:has(input:checked)), .slip.done .lengths { display: none; }
 .slip.done .spans { grid-template-columns: max-content; background: none; padding: 0; margin-left: 58px; }
+.slip.done .spans.two { margin-left: 0; }
 .slip.done .spans span { padding-inline: 14px; }
 .slip.done .track { cursor: default; }
 

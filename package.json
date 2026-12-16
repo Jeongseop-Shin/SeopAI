@@ -7,16 +7,12 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test",
-    "record": "node scripts/record.js"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=22.12"
   },
   "devDependencies": {
     "electron": "^45.7.0"
-  },
-  "dependencies": {
-    "playwright-core": "^1.66.0"
   }
 }

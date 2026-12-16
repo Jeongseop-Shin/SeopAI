@@ -123,6 +123,7 @@ $('settings-form').addEventListener('submit', async (event) => {
 
 // -------------------------------------------------------------------- 시작
 
+seop.onDaouReady(() => { toast('다우오피스에 로그인했어요'); document.dispatchEvent(new Event('daou-ready')); });
 seop.onFocusInput(() => { $('input').focus(); refresh(); });
 setInterval(() => {
   const now = new Date();

@@ -128,13 +128,14 @@ const when = (() => {
   /** 날짜 하나 또는 기간. "24일부터 26일까지", "12/24~26" 도 읽는다. */
   function parseDates(text, base) {
     const src = normalize(text);
-    const span = src.match(/(?:(\d{1,2})\s*[월/]\s*)?(\d{1,2})\s*일?\s*(?:~|-|부터)\s*(\d{1,2})\s*일(?!\s*(?:간|동안))/);
-    if (span) {
-      const start = span[1]
-        ? nearestYear(+span[1], +span[2], base)
-        : nearestMonth(+span[2], base);
+    const dated = src.match(/(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?\s*(?:~|부터)\s*(\d{1,2})\s*일(?!\s*(?:간|동안))/);
+    // 앞에 숫자나 구분 기호가 붙어 있으면("2026-12-19일") 기간이 아니라 날짜의 일부다.
+    const span = src.match(/(?<![\d\-./])(?:(\d{1,2})\s*[월/]\s*)?(\d{1,2})\s*일?\s*(?:~|-|부터)\s*(\d{1,2})\s*일(?!\s*(?:간|동안))/);
+    if (dated || span) {
+      const start = dated ? makeDate(+dated[1], +dated[2], +dated[3])
+        : span[1] ? nearestYear(+span[1], +span[2], base) : nearestMonth(+span[2], base);
       const [y, m] = (start || base).split('-').map(Number);
-      const end = makeDate(y, m, +span[3]);
+      const end = makeDate(y, m, +(dated ? dated[4] : span[3]));
       if (start && end && end >= start) return { start, end };
     }
     const found = findDates(src, base);
@@ -210,6 +211,8 @@ const when = (() => {
     const src = normalize(text).trim();
     const one = (date) => (date ? { start: date, end: date } : null);
     let m = src.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) return one(makeDate(+m[1], +m[2], +m[3]));
+    m = src.match(/^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?$/);
     if (m) return one(makeDate(+m[1], +m[2], +m[3]));
     m = src.match(/^(\d{2})(\d{2})$/);
     if (m) return one(nearestYear(+m[1], +m[2], base));

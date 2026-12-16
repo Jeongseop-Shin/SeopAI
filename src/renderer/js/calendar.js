@@ -34,7 +34,7 @@ function paintCalendar() {
   const list = S.todos.filter((t) => t.date === calDay).sort(byTime);
   const booked = itemsOn(calDay).filter((x) => !x.todo);
   $('day-list').replaceChildren(
-    ...booked.map((x) => el('p', { className: `booked ${x.kind}` }, x.time && el('b', { textContent: x.time }), x.text)),
+    ...booked.map((x) => el('p', { className: `plan ${x.kind}` }, x.time && el('b', { textContent: x.time }), x.text)),
     list.length ? el('ul', {}, ...list.map((t) => todoRow(t, true)))
       : booked.length ? '' : el('p', { className: 'empty', textContent: '이 날은 비어 있어요. 다른 날의 할 일을 끌어다 놓을 수 있어요.' }));
 }

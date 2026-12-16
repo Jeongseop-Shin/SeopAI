@@ -4,7 +4,9 @@ const SLIPS = {
   room: { title: '회의실 예약', form: roomForm, go: '도장 찍고 예약하기' },
   leave: { title: '휴가 신청', form: leaveForm, go: '도장 찍고 신청하기' },
 };
-const STATUS = { practice: '연습', handed: '다우오피스에서 마무리 필요', done: '마무리함' };
+const STATUS = {
+  practice: '연습', booked: '예약됨', cancelled: '취소함', unsure: '예약됐는지 확인 필요', handed: '다우오피스에서 마무리 필요', done: '마무리함',
+};
 
 const row = (label, ...fields) => el('div', { className: 'row' }, el('span', { textContent: label }), el('div', {}, ...fields));
 const seal = () => el('span', { className: 'seal', textContent: sealText(S.settings.seal) });
@@ -14,35 +16,55 @@ function roomForm({ fields, practice }) {
   const start = timeField(fields.start, '시작 시간');
   const end = timeField(fields.end, '끝나는 시간');
   const people = el('input', { type: 'number', min: 1, max: 500, value: fields.people, ariaLabel: '인원', placeholder: '0' });
-  const title = el('input', { type: 'text', value: fields.title, maxLength: 60, placeholder: '비워도 돼요', ariaLabel: '회의 이름' });
+  const title = el('input', { type: 'text', value: fields.title, maxLength: 100, placeholder: '예: 주간 회의', ariaLabel: '목적' });
+  const visitGroup = `visit-${crypto.randomUUID()}`;
+  const visits = [['내부미팅', '내부'], ['외부손님미팅', '외부 손님']].map(([value, label]) => {
+    const input = el('input', { type: 'radio', name: visitGroup, value, checked: value === (fields.visit || '내부미팅') });
+    return el('label', {}, input, el('span', { textContent: label }));
+  });
+  const visit = el('div', { className: 'spans two', role: 'radiogroup', ariaLabel: '내부 외부 구분' }, ...visits);
   const group = `room-${crypto.randomUUID()}`;
-  const box = el('div', { className: 'rooms' });
-  const typed = el('input', { type: 'text', maxLength: 40, placeholder: '원하는 곳 (비워도 돼요)', ariaLabel: '회의실' });
+  const box = el('div', { className: `rooms${practice ? '' : ' wide'}` });
   const read = () => ({
     date: date.value, start: start.value, end: end.value, people: people.value, title: title.value,
-    room: practice ? box.querySelector('input:checked')?.value || '' : typed.value,
+    visit: visit.querySelector('input:checked').value, roomId: box.querySelector('input:checked')?.value || '',
   });
 
+  const hintText = (text) => el('span', { className: 'dim', textContent: text });
   let turn = 0;
+  let timer = 0;
+  let picked = ''; // 사람이 직접 고른 방. 시간을 바꿔도 비어 있으면 그대로 둔다
   async function loadRooms() {
     const my = ++turn;
-    const before = read().room;
     let nodes;
     try {
-      const rooms = await seop.rooms(read());
-      const pick = rooms.find((r) => r.free && r.name === before) || rooms.find((r) => r.free);
-      nodes = rooms.map((r) => el('label', {},
-        el('input', { type: 'radio', name: group, value: r.name, disabled: !r.free, checked: r === pick }),
-        el('span', { title: r.free ? '' : '이미 차 있어요' }, r.name, el('small', { textContent: r.free ? `${r.seats}인` : '찼어요' }))));
-      if (!rooms.length) nodes = [el('span', { className: 'dim', textContent: '이 인원이 들어갈 회의실이 없어요.' })];
+      const out = await seop.rooms(read());
+      const keep = out.rooms.find((room) => room.free && room.id === picked)?.id || out.pick;
+      nodes = out.rooms.map((room) => el('label', {},
+        el('input', { type: 'radio', name: group, value: room.id, disabled: !room.free, checked: room.id === keep, onchange: () => { picked = room.id; } }),
+        el('span', {}, room.name, room.note && el('small', { textContent: room.note }))));
+      if (out.login) {
+        const go = el('button', { type: 'button', className: 'go', textContent: '다우오피스 로그인', onclick: () => seop.login().catch((err) => box.replaceChildren(hintText(err.message))) });
+        nodes = [hintText('로그인하면 빈 회의실이 나와요.'), go];
+      } else if (!out.rooms.length) nodes = [hintText('이 인원이 들어갈 회의실이 없어요.')];
     } catch (err) {
-      nodes = [el('span', { className: 'dim', textContent: err.message })];
+      nodes = [hintText(err.message)];
     }
-    if (my === turn) box.replaceChildren(...nodes);
+    if (my === turn && !box.closest('.done, .dropped')) box.replaceChildren(...nodes);
   }
-  if (practice) {
-    people.addEventListener('input', loadRooms);
+  /** 글자를 치는 동안 다우오피스에 계속 묻지 않도록 잠깐 기다렸다 한 번만 묻는다. */
+  function askRooms() {
+    clearTimeout(timer);
+    if (!date.value || !start.value || !(end.value > start.value)) {
+      turn += 1;
+      box.replaceChildren(hintText('날짜와 시간을 정하면 빈 회의실이 나와요.'));
+      return;
+    }
+    if (!practice && !box.children.length) box.replaceChildren(hintText('빈 회의실을 찾고 있어요.'));
+    timer = setTimeout(loadRooms, practice ? 0 : 300);
   }
+  people.addEventListener('input', askRooms);
+  document.addEventListener('daou-ready', askRooms);
 
   // 시작 시간에 맞춰 길이만 고르는 버튼
   const LENGTHS = [['30분', 30], ['1시간', 60], ['2시간', 120], ['종일', 0]];
@@ -63,7 +85,7 @@ function roomForm({ fields, practice }) {
     const whole = start.value === S.settings.workStart && end.value === S.settings.workEnd;
     const gap = start.value && end.value ? toMin(end.value) - toMin(start.value) : -1;
     LENGTHS.forEach(([, min], i) => { lengths[i].ariaPressed = String(min ? gap === min : whole); });
-    if (practice) loadRooms();
+    askRooms();
   }
   for (const field of [date, start, end]) field.onChange = changed;
   changed();
@@ -72,7 +94,7 @@ function roomForm({ fields, practice }) {
     read,
     problem: () => date.problem() || start.problem() || end.problem(),
     rows: [row('날짜', date.node), row('시간', start.node, '~', end.node), el('div', { className: 'lengths' }, ...lengths), row('인원', people, '명'),
-      row('회의실', practice ? box : typed), row('이름', title)],
+      row('회의실', box), row('구분', visit), row('목적', title)],
   };
 }
 
@@ -228,11 +250,11 @@ function slipCard(slip) {
   const error = el('p', { className: 'error', role: 'alert' });
   const spot = el('span', { className: 'spot' });
   const go = el('button', { type: 'button', className: 'stamp' }, spot,
-    el('span', { textContent: slip.practice ? kind.go : '도장 찍고 다우오피스 열기' }));
+    el('span', { textContent: slip.practice || slip.type === 'room' ? kind.go : '도장 찍고 다우오피스 열기' }));
   const drop = el('button', { type: 'button', className: 'plain', textContent: '취소' });
   const card = el('article', { className: `slip ${slip.type}`, ariaLabel: `${kind.title} 신청서` },
     el('header', {}, el('h3', { textContent: kind.title }),
-      el('small', { textContent: slip.practice ? '연습, 실제로 신청되지 않아요' : '마무리는 다우오피스에서 직접' })),
+      el('small', { textContent: slip.practice ? '연습, 실제로 신청되지 않아요' : slip.type === 'room' ? '도장을 찍으면 실제로 예약돼요' : '마무리는 다우오피스에서 직접' })),
     el('div', { className: 'rows' }, ...form.rows),
     slip.notes.length > 0 && el('ul', { className: 'notes' }, ...slip.notes.map((n) => el('li', { textContent: n }))),
     el('footer', {}, error, el('div', { className: 'stub' }, go, drop)));
@@ -244,6 +266,8 @@ function slipCard(slip) {
     error.textContent = form.problem();
     if (error.textContent) return;
     const fields = form.read();
+    const label = go.lastChild.textContent;
+    if (!slip.practice && slip.type === 'room') go.lastChild.textContent = '예약하고 있어요. 10초쯤 걸려요.';
     lock(true);
     try {
       const done = await seop.approve(slip.id, fields);
@@ -253,6 +277,7 @@ function slipCard(slip) {
       await refresh();
     } catch (err) {
       lock(false);
+      go.lastChild.textContent = label;
       error.textContent = err.message;
     }
     $('input').focus();
@@ -280,23 +305,45 @@ function recordCard(s) {
   const [name, time] = slipLine(s);
   const more = s.type === 'room' ? [f => f.title && f.room, f => f.people && `${f.people}명`] : [f => f.reason];
   const actions = el('div', { className: 'actions' });
-  if (s.status !== 'practice') {
-    actions.append(el('button', {
-      type: 'button', className: 'plain', textContent: s.status === 'done' ? '마무리 취소' : '마무리했어요',
-      onclick: async () => { S.slips = await seop.setSlipDone(s.id, s.status !== 'done'); paint(); },
-    }));
+  const error = el('p', { className: 'error', role: 'alert' });
+  const button = (textContent, onclick, className = 'plain') => el('button', { type: 'button', className, textContent, onclick });
+  const ahead = s.type === 'room' && s.fields.date >= S.today;
+
+  function buttons() {
+    const list = [];
+    if (['handed', 'unsure', 'done'].includes(s.status)) {
+      list.push(button(s.status === 'done' ? '마무리 취소' : '마무리했어요', async () => { S.slips = await seop.setSlipDone(s.id, s.status !== 'done'); paint(); }));
+    }
+    // 아직 남은 예약의 기록을 지우면 취소된 줄 알 수 있어서, 먼저 예약을 취소하게 한다.
+    if (s.status === 'booked' && ahead) list.push(button('예약 취소', confirmCancel));
+    else list.push(button('기록 지우기', async () => { S.slips = await seop.removeSlip(s.id); paint(); }));
+    actions.replaceChildren(...list);
   }
-  actions.append(el('button', {
-    type: 'button', className: 'plain', textContent: '기록 지우기',
-    onclick: async () => { S.slips = await seop.removeSlip(s.id); paint(); },
-  }));
+  function confirmCancel() {
+    const yes = button('예약 취소하기', async () => {
+      error.textContent = '';
+      yes.disabled = no.disabled = true;
+      yes.textContent = '취소하고 있어요';
+      try {
+        S.slips = await seop.cancelBooking(s.id);
+        paint();
+        toast('다우오피스 예약을 취소했어요');
+      } catch (err) {
+        error.textContent = err.message;
+        buttons();
+      }
+    }, 'go');
+    const no = button('그대로 두기', buttons);
+    actions.replaceChildren(el('span', { className: 'ask', textContent: '실제 예약이 취소돼요.' }), no, yes);
+  }
+  buttons();
   return el('article', { className: `record ${s.type} ${s.status}` },
     seal(),
     el('div', {},
       el('p', { className: 'kind', textContent: SLIPS[s.type].title }),
       el('h3', { textContent: name }),
       el('p', { textContent: [time, ...more.map((get) => get(s.fields))].filter(Boolean).join(', ') }),
-      el('p', { className: 'state', textContent: STATUS[s.status] })),
+      el('p', { className: 'state', textContent: STATUS[s.status] }), error),
     actions);
 }
 
