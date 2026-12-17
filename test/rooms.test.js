@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { iso, toRooms, closedReason } = require('../src/main/daou/rooms');
+const { iso, toRooms, clashes, nearby, closedReason } = require('../src/main/daou/rooms');
 
 const items = [
   { id: '1', assetId: '9', name: '가나홀(대회의실)' },
@@ -38,4 +38,22 @@ test('예약을 받지 않는 요일과 시간', () => {
   assert.match(closedReason(open, { ...want, date: '2026-12-19' }), /토요일/);
   assert.match(closedReason(open, { ...want, end: '19:00' }), /18:00/);
   assert.equal(closedReason({ ...open, startTime: '0000', endTime: '2400' }, { ...want, end: '23:59' }), '');
+});
+
+test('내 예약과 겹친 다른 예약을 찾는다', () => {
+  const list = [at('1', '2026-12-18', '15:30', '16:30'), at('1', '2026-12-18', '15:00', '16:00'), at('1', '2026-12-18', '16:00', '17:00'), at('2', '2026-12-18', '15:00', '16:00')];
+  assert.deepEqual(clashes(list, '1', want).map((r) => list.indexOf(r)), [1, 0]);
+});
+
+test('다 찼으면 가까운 빈 시간을 준다', () => {
+  const one = [items[0]];
+  const ctx = { work: { workStart: '09:00', workEnd: '18:00' }, now: 0, openAt: () => one };
+  const list = [at('1', '2026-12-18', '14:30', '16:00'), at('1', '2026-12-18', '17:00', '18:00')];
+  const near = nearby(list, want, ctx);
+  assert.deepEqual(near.map((s) => s.start), ['13:00', '13:30', '16:00']);
+  assert.equal(near[2].room, '가나홀(대회의실)');
+  // 이미 지난 시간은 권하지 않는다
+  const now = Date.parse(iso('2026-12-18', '13:10'));
+  assert.deepEqual(nearby(list, want, { ...ctx, now }).map((s) => s.start), ['13:30', '16:00']);
+  assert.deepEqual(nearby([at('1', '2026-12-18', '00:00', '00:00', { allday: true })], want, ctx), []);
 });

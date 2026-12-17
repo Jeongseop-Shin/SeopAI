@@ -258,7 +258,7 @@ async function roomsFor(fields) {
   const want = checkTime(fields);
   if (cfg.practice) return practice.rooms(want);
   try {
-    return await live.rooms(cfg.daouUrl, want);
+    return await live.rooms(cfg.daouUrl, want, { work: cfg });
   } catch (err) {
     if (err.needLogin) return { rooms: [], pick: '', login: true };
     throw err;
@@ -358,6 +358,9 @@ async function approve(id, fields) {
     if (done.unsure) {
       live.show(cfg.daouUrl, done.path);
       return { text: `예약을 눌렀지만 잡혔는지 확인하지 못했어요. 열린 다우오피스 창에서 확인해 주세요.\n${line}, ${done.room}` };
+    }
+    if (done.clash) {
+      return { text: `예약은 들어갔는데 거의 동시에 다른 예약이 들어와서 겹쳤어요. (${done.clash})\n${line}, ${done.room}\n상대와 정하거나, 신청함에서 취소하고 다른 방을 잡으세요.` };
     }
     return { text: `예약했어요. 다우오피스 목록에서도 확인했어요.\n${line}, ${done.room}` };
   }

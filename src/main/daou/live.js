@@ -9,7 +9,7 @@
  * 실제 화면을 조작한다. 그래야 다우오피스의 자체 검사(중복, 예약 불가 요일)를 그대로 거친다.
  */
 const { BrowserWindow, session, shell } = require('electron');
-const { iso, toRooms, closedReason } = require('./rooms');
+const { iso, toRooms, clashes, usedText, nearby, closedReason } = require('./rooms');
 const page = require('./page');
 const savedLogin = require('./keep');
 const leavePage = require('./leavepage');
@@ -209,11 +209,14 @@ async function reservations(base, date, fresh = false) {
   return list;
 }
 
-async function rooms(base, want, fresh) {
+async function rooms(base, want, { fresh = false, work = null } = {}) {
   const { items, availability } = await placesOf(base);
-  const open = items.filter((i) => !closedReason(availability[i.assetId], want));
+  const openAt = (slot) => items.filter((i) => !closedReason(availability[i.assetId], slot));
+  const open = openAt(want);
   if (!open.length) throw new Error(closedReason(availability[items[0].assetId], want));
-  return toRooms(open, await reservations(base, want.date, fresh), want);
+  const list = await reservations(base, want.date, fresh);
+  const out = toRooms(open, list, want);
+  return { ...out, near: out.pick || !work ? [] : nearby(list, want, { work, now: Date.now(), openAt }) };
 }
 
 let busy = false;
@@ -229,24 +232,27 @@ async function alone(run) {
  * @returns { id } 잡힌 예약 번호. 눌렀는데 목록에서 못 찾으면 { unsure: true }
  */
 const book = (base, want) => alone(async () => {
-  const room = (await rooms(base, want, true)).rooms.find((r) => r.id === want.roomId);
+  const room = (await rooms(base, want, { fresh: true })).rooms.find((r) => r.id === want.roomId);
   if (!room) throw new Error('회의실을 골라 주세요.');
   if (!room.free) throw new Error(`방금 다른 예약이 들어왔어요. (${room.note})`);
   const [assetId, itemId] = want.roomId.split(':');
   const out = await perform(base, LIST(assetId), page.submitBooking, { ...want, itemId });
   if (out.before) throw new Error(`예약하지 못했어요. ${out.before}. 다우오피스 화면이 바뀌었을 수 있어요.`);
 
-  const same = (r) => String(r.itemId) === itemId
-    && Date.parse(r.startTime) === Date.parse(iso(want.date, want.start)) && Date.parse(r.endTime) === Date.parse(iso(want.date, want.end));
+  // 다우오피스가 겹친 예약을 받아 주는 곳도 있다. 내 예약이 들어갔는지와 남과 겹쳤는지를 따로 본다.
+  const isMine = (r) => Date.parse(r.startTime) === Date.parse(iso(want.date, want.start)) && Date.parse(r.endTime) === Date.parse(iso(want.date, want.end))
+    && (r.properties || []).some((p) => p.content === want.title);
+  let there = [];
   for (let i = 0; i < 4; i += 1) {
-    const found = (await reservations(base, want.date, true).catch(() => [])).find(same);
-    if (found) {
-      if ((found.properties || []).some((p) => p.content === want.title)) return { id: String(found.id), room: room.name };
-      throw new Error('그 사이에 다른 사람이 먼저 예약했어요.');
-    }
-    if (!out.closed && i > 0) throw new Error('다우오피스가 예약을 받지 않았어요. 예약은 안 됐어요.');
+    there = clashes(await reservations(base, want.date, true).catch(() => []), itemId, want);
+    const mine = there.find(isMine);
+    if (mine) return { id: String(mine.id), room: room.name, clash: usedText(there.filter((r) => r !== mine)) };
+    if (!out.closed && i > 0) break;
     await new Promise((done) => { setTimeout(done, 1000); });
   }
+  // 새로 읽은 목록에 남의 예약만 있고 내 것은 끝내 없으면 안 된 것이다.
+  if (there.length) throw new Error(`그 사이에 다른 예약이 들어왔어요. (${usedText(there)}) 내 예약은 안 됐어요.`);
+  if (!out.closed) throw new Error('다우오피스가 예약을 받지 않았어요. 예약은 안 됐어요.');
   return { unsure: true, room: room.name, path: LIST(assetId) };
 });
 

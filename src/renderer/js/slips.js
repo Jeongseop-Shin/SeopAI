@@ -36,6 +36,15 @@ function roomForm({ fields, practice }) {
   let turn = 0;
   let timer = 0;
   let picked = ''; // 사람이 직접 고른 방. 시간을 바꿔도 비어 있으면 그대로 둔다
+  let full = false; // 그 시간에 빈 방이 하나도 없는지
+  /** 빈 방이 없을 때 가까운 빈 시간을 눌러서 고르게 한다. */
+  function nearTimes(near) {
+    return el('div', { className: 'near' }, el('b', { textContent: '그 시간엔 빈 회의실이 없어요.' }),
+      near.length ? ' 비어 있는 시간이에요.' : ' 이날은 이 길이로 빈 시간이 없어요.',
+      el('div', {}, ...near.map((s) => el('button', {
+        type: 'button', title: s.room, textContent: `${s.start}~${s.end}`, onclick: () => { start.set(s.start); end.set(s.end); },
+      }))));
+  }
   async function loadRooms() {
     const my = ++turn;
     let nodes;
@@ -49,7 +58,10 @@ function roomForm({ fields, practice }) {
         const go = el('button', { type: 'button', className: 'go', textContent: '다우오피스 로그인', onclick: () => seop.login().catch((err) => box.replaceChildren(hintText(err.message))) });
         nodes = [hintText('로그인하면 빈 회의실이 나와요.'), go];
       } else if (!out.rooms.length) nodes = [hintText('이 인원이 들어갈 회의실이 없어요.')];
+      full = Boolean(out.rooms.length) && !out.pick;
+      if (full) nodes.unshift(nearTimes(out.near || []));
     } catch (err) {
+      full = false;
       nodes = [hintText(err.message)];
     }
     if (my === turn && !box.closest('.done, .dropped')) box.replaceChildren(...nodes);
@@ -94,7 +106,7 @@ function roomForm({ fields, practice }) {
 
   return {
     read,
-    problem: () => date.problem() || start.problem() || end.problem(),
+    problem: () => date.problem() || start.problem() || end.problem() || (full ? '그 시간엔 빈 회의실이 없어요. 다른 시간을 골라 주세요.' : ''),
     rows: [row('날짜', date.node), row('시간', start.node, '~', end.node), el('div', { className: 'lengths' }, ...lengths), row('인원', people, '명'),
       row('회의실', box), row('구분', visit), row('목적', title)],
   };
