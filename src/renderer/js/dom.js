@@ -17,6 +17,15 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** 받침에 맞는 조사. josa('가나홀', '은는') -> 가나홀은. 숫자로 끝나도 읽는 소리에 맞춘다. */
+function josa(word, pair) {
+  const last = word.trim().slice(-1);
+  const code = last.charCodeAt(0) - 0xac00;
+  const tail = code >= 0 && code < 11172 ? code % 28 : '0136'.includes(last) ? 1 : '178'.includes(last) ? 8 : 0;
+  if (pair === '으로') return word + (tail && tail !== 8 ? '으로' : '로');
+  return word + pair[tail ? 0 : 1];
+}
+
 const noon = (ymd) => new Date(`${ymd}T12:00:00Z`);
 const dayOf = (ymd) => WEEK[noon(ymd).getUTCDay()];
 const parts = (ymd) => ymd.split('-').map(Number);

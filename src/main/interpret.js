@@ -10,7 +10,7 @@ const timeoff = require('../shared/timeoff');
 
 const INTENTS = {
   leave: /연차|반차|휴가|월차|병가|시간차|(?<![가-힣])공가|경조사/,
-  room: /회의실|미팅룸|회의.{0,12}(?:잡|예약)|미팅.{0,12}(?:잡|예약)/,
+  room: /회의실|미팅룸|회의.{0,12}(?:잡|예약)|미팅.{0,12}(?:잡|예약)|[가-힣A-Za-z](?:룸|홀)\s*\d*(?![가-힣]).{0,12}(?:잡|예약)/,
   mail: /메일/,
   teams: /팀즈|teams/i,
 };
@@ -142,6 +142,7 @@ async function readCommand(text, { base, ask, work }) {
       people: people ? +people[1] : '',
       title: quoted(guess?.title),
       visit: /외부|손님|고객사|거래처|면접/.test(src) ? '외부손님미팅' : '내부미팅',
+      said: src.slice(0, 200), // 글에서 말한 방 이름을 실제 회의실 목록과 맞춰 본다
     },
   };
 }

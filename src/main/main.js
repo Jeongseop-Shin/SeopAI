@@ -255,7 +255,7 @@ function openLogin() {
 
 async function roomsFor(fields) {
   const cfg = settings.get();
-  const want = checkTime(fields);
+  const want = { ...checkTime(fields), said: String(fields.said || '').slice(0, 200) };
   if (cfg.practice) return practice.rooms(want);
   try {
     return await live.rooms(cfg.daouUrl, want, { work: cfg });

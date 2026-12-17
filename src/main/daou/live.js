@@ -216,7 +216,10 @@ async function rooms(base, want, { fresh = false, work = null } = {}) {
   if (!open.length) throw new Error(closedReason(availability[items[0].assetId], want));
   const list = await reservations(base, want.date, fresh);
   const out = toRooms(open, list, want);
-  return { ...out, near: out.pick || !work ? [] : nearby(list, want, { work, now: Date.now(), openAt }) };
+  if (!work) return out;
+  // 찬 방마다 그 방이 비는 가까운 시간을, 다 찼으면 아무 방이나 비는 시간도 같이 알려 준다.
+  const when = (only) => nearby(list, want, { work, now: Date.now(), openAt: (slot) => openAt(slot).filter((i) => !only || `${i.assetId}:${i.id}` === only) });
+  return { ...out, rooms: out.rooms.map((r) => (r.free ? r : { ...r, near: when(r.id) })), near: out.pick ? [] : when() };
 }
 
 let busy = false;

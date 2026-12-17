@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { iso, toRooms, clashes, nearby, closedReason } = require('../src/main/daou/rooms');
+const { iso, toRooms, namedIn, clashes, nearby, closedReason } = require('../src/main/daou/rooms');
 
 const items = [
   { id: '1', assetId: '9', name: '가나홀(대회의실)' },
@@ -56,4 +56,22 @@ test('다 찼으면 가까운 빈 시간을 준다', () => {
   const now = Date.parse(iso('2026-12-18', '13:10'));
   assert.deepEqual(nearby(list, want, { ...ctx, now }).map((s) => s.start), ['13:30', '16:00']);
   assert.deepEqual(nearby([at('1', '2026-12-18', '00:00', '00:00', { allday: true })], want, ctx), []);
+});
+
+test('글에서 말한 회의실을 알아본다', () => {
+  const list = ['가나홀(B2F-대회의실)', '다라룸 1(B2F-소회의실)', '다라룸 2(B2F-중회의실)', '다라룸 10(3F-소회의실)'].map((name, i) => ({ id: String(i), assetId: '9', name }));
+  const ids = (said) => namedIn(list, said).map((i) => i.id).join('');
+  assert.equal(ids('금요일 3시 가나홀 잡아줘'), '0');
+  assert.equal(ids('다라룸1 내일 3시'), '1');
+  assert.equal(ids('다라룸 10 예약'), '3');
+  assert.equal(ids('다라룸 아무거나'), '123');
+  assert.equal(ids('다라룸 2명 3시'), '123');
+  assert.equal(ids('3시 소회의실 3명'), '13');
+  assert.equal(ids('금요일 3시 6명 회의실 잡아줘'), '');
+});
+
+test('말한 회의실이 비었으면 그 방을, 찼으면 다른 방을 고른다', () => {
+  const said = '마바룸 3시';
+  assert.deepEqual([toRooms(items, [], { ...want, said }).pick, toRooms(items, [], { ...want, said }).asked], ['9:3', ['9:3']]);
+  assert.equal(toRooms(items, [at('3', '2026-12-18', '15:00', '16:00')], { ...want, said }).pick, '9:2');
 });
