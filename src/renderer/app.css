@@ -325,12 +325,21 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .rooms .go { justify-self: start; }
 .rooms input:disabled { pointer-events: none; }
 .rooms label:has(input:disabled) { cursor: pointer; }
-.near { grid-column: 1 / -1; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+.near { grid-column: 1 / -1; padding: 2px 0 4px; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
 .near b { color: var(--bad); }
-.near div:empty { display: none; }
-.near div { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
-.near button { padding: 5px 11px; border-radius: 8px; background: var(--c-soft); color: var(--c); font-weight: 700; }
-.near button:hover { background: var(--c); color: var(--paper); }
+.pick h4 { margin: 8px 0 5px; font-size: 13.5px; font-weight: 700; color: var(--ink-2); }
+.pick > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick button { padding: 6px 12px; border-radius: 9px; background: var(--c-soft); color: var(--c); font-size: 14.5px; font-weight: 700; text-align: left; }
+.pick button:hover:enabled { background: var(--c); color: var(--paper); }
+.pick button small { display: block; font-size: 12.5px; font-weight: 600; opacity: .85; }
+.choice { flex: none; --c: var(--room); --c-soft: var(--room-soft); padding: 15px 18px 12px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--paper); }
+.choice .why { font-size: 16.5px; font-weight: 800; line-height: 1.4; color: var(--bad); }
+.choice .dim { margin: 3px 0 4px; font-size: 14px; }
+.choice footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.choice footer small { font-size: 12.5px; color: var(--ink-2); }
+.choice footer .plain { order: 2; }
+.choice.chosen { opacity: .6; }
+.slip.blocked .stamp { display: none; }
 .spans.two { grid-template-columns: 1fr 1fr; width: 100%; margin: 3px 0; }
 
 /* 쉬는 시간 고르기 */

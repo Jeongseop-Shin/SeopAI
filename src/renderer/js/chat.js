@@ -71,7 +71,7 @@ async function answer(text, digest) {
     return out.items.length ? digestCard(out) : reply('할 일이나 날짜를 찾지 못했어요.');
   }
   const out = await seop.ask(text);
-  if (out.kind === 'slip') return slipCard(out.slip);
+  if (out.kind === 'slip') return (out.slip.type === 'room' && await roomChoice(out.slip)) || slipCard(out.slip);
   if (out.kind === 'todo') {
     S.todos = out.todos;
     paint();

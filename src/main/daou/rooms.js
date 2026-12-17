@@ -84,10 +84,20 @@ function nearby(reservations, want, { work, now, openAt }) {
     const slot = { ...want, start: toHhmm(at), end: toHhmm(at + size) };
     if (Date.parse(iso(slot.date, slot.start)) < now) continue;
     const { rooms, pick } = toRooms(openAt(slot), reservations, slot);
-    if (pick) found.push({ start: slot.start, end: slot.end, room: rooms.find((r) => r.id === pick).name });
+    if (pick) found.push({ start: slot.start, end: slot.end, id: pick, room: rooms.find((r) => r.id === pick).short });
   }
   const gap = (s) => Math.abs(toMin(s.start) - toMin(want.start));
   return found.sort((a, b) => gap(a) - gap(b)).slice(0, 3).sort((a, b) => toMin(a.start) - toMin(b.start));
+}
+
+/**
+ * 신청서에 보여 줄 회의실 목록. 찬 방에는 그 방이 비는 가까운 시간(near)을 붙이고,
+ * 방이 다 찼으면 아무 방이나 비는 시간도 near에 담는다.
+ */
+function listRooms(reservations, want, { work, now, openAt }) {
+  const out = toRooms(openAt(want), reservations, want);
+  const free = (only) => nearby(reservations, want, { work, now, openAt: (slot) => openAt(slot).filter((i) => !only || `${i.assetId}:${i.id}` === only) });
+  return { ...out, rooms: out.rooms.map((r) => (r.free ? r : { ...r, near: free(r.id) })), near: out.pick ? [] : free() };
 }
 
 /** 그 요일, 그 시간에 예약을 받는 곳인지. 안 되면 이유를 준다. */
@@ -100,4 +110,4 @@ function closedReason(availability, { date, start, end }) {
   return start < from || end > to ? `회의실은 ${from}~${to}에만 예약할 수 있어요.` : '';
 }
 
-module.exports = { iso, toRooms, namedIn, clashes, usedText, nearby, closedReason };
+module.exports = { iso, toRooms, namedIn, clashes, usedText, nearby, listRooms, closedReason };

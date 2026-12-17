@@ -9,7 +9,7 @@
  * 실제 화면을 조작한다. 그래야 다우오피스의 자체 검사(중복, 예약 불가 요일)를 그대로 거친다.
  */
 const { BrowserWindow, session, shell } = require('electron');
-const { iso, toRooms, clashes, usedText, nearby, closedReason } = require('./rooms');
+const { iso, toRooms, clashes, usedText, listRooms, closedReason } = require('./rooms');
 const page = require('./page');
 const savedLogin = require('./keep');
 const leavePage = require('./leavepage');
@@ -215,11 +215,7 @@ async function rooms(base, want, { fresh = false, work = null } = {}) {
   const open = openAt(want);
   if (!open.length) throw new Error(closedReason(availability[items[0].assetId], want));
   const list = await reservations(base, want.date, fresh);
-  const out = toRooms(open, list, want);
-  if (!work) return out;
-  // 찬 방마다 그 방이 비는 가까운 시간을, 다 찼으면 아무 방이나 비는 시간도 같이 알려 준다.
-  const when = (only) => nearby(list, want, { work, now: Date.now(), openAt: (slot) => openAt(slot).filter((i) => !only || `${i.assetId}:${i.id}` === only) });
-  return { ...out, rooms: out.rooms.map((r) => (r.free ? r : { ...r, near: when(r.id) })), near: out.pick ? [] : when() };
+  return work ? listRooms(list, want, { work, now: Date.now(), openAt }) : toRooms(open, list, want);
 }
 
 let busy = false;

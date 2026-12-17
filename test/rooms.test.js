@@ -51,7 +51,7 @@ test('다 찼으면 가까운 빈 시간을 준다', () => {
   const list = [at('1', '2026-12-18', '14:30', '16:00'), at('1', '2026-12-18', '17:00', '18:00')];
   const near = nearby(list, want, ctx);
   assert.deepEqual(near.map((s) => s.start), ['13:00', '13:30', '16:00']);
-  assert.equal(near[2].room, '가나홀(대회의실)');
+  assert.deepEqual([near[2].id, near[2].room], ['9:1', '가나홀']);
   // 이미 지난 시간은 권하지 않는다
   const now = Date.parse(iso('2026-12-18', '13:10'));
   assert.deepEqual(nearby(list, want, { ...ctx, now }).map((s) => s.start), ['13:30', '16:00']);

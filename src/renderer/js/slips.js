@@ -13,6 +13,57 @@ const statusOf = (s) => (s.type === 'leave' && s.status === 'unsure' ? '올라�
 const row = (label, ...fields) => el('div', { className: 'row' }, el('span', { textContent: label }), el('div', {}, ...fields));
 const seal = () => el('span', { className: 'seal', textContent: sealText(S.settings.seal) });
 
+/** 시간 버튼 묶음. 고를 시간이 없으면 없다고 적는다. */
+function timeButtons(times, onPick, title, withRoom = false) {
+  return el('div', { className: 'pick' }, el('h4', { textContent: title }),
+    times.length ? el('div', {}, ...times.map((t) => el('button', { type: 'button', title: t.room, onclick: () => onPick(t) },
+      `${t.start}~${t.end}`, withRoom && el('small', { textContent: t.room })))) : el('p', { textContent: '이날은 빈 시간이 없어요.' }));
+}
+
+/**
+ * 시킨 시간에 이미 예약된 회의실이 있으면, 신청서 대신 이 카드를 먼저 보여 준다.
+ * 안내 한 줄, 고를 수 있는 다른 방법, 그다음에야 고른 값으로 신청서가 열린다.
+ * 그럴 필요가 없으면 null
+ */
+async function roomChoice(slip) {
+  const f = slip.fields;
+  if (!f.date || !f.start || !(f.end > f.start)) return null;
+  let out;
+  try { out = await seop.rooms(f); } catch { return null; } // 이유는 신청서에서 보여 준다
+  const asked = out.rooms.filter((r) => out.asked?.includes(r.id));
+  const busy = out.rooms.filter((r) => !r.free);
+  if (out.login || !busy.length || asked.some((r) => r.free)) return null;
+
+  const spot = `${shortDate(f.date)} ${f.start}~${f.end}`;
+  const open = (change, words) => {
+    card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    card.classList.add('chosen');
+    const next = slipCard({ ...slip, fields: { ...f, said: '', ...change } });
+    say(mine(words), next);
+  };
+  // 인원에 맞는 방을 맨 앞에 두고 추천이라고 적는다
+  const free = out.rooms.filter((r) => r.free).sort((a, b) => (b.id === out.pick) - (a.id === out.pick));
+  const named = asked.map((r) => r.short).join(', ');
+  const taken = busy.length > 3 ? `회의실 ${busy.length}곳` : busy.map((r) => r.short).join(', ');
+  const gap = (t) => Math.abs(toMin(t.start) - toMin(f.start));
+  const times = out.pick ? asked.flatMap((r) => r.near).sort((a, b) => gap(a) - gap(b)).slice(0, 4).sort((a, b) => toMin(a.start) - toMin(b.start)) : out.near;
+  const several = !out.pick || asked.length > 1;
+  const card = el('article', { className: 'choice', ariaLabel: '회의실 다시 고르기' },
+    el('p', { className: 'why', role: 'alert', textContent: out.pick ? `${josa(named || taken, '은는')} 그 시간에 이미 예약돼 있어요.` : '그 시간엔 모든 회의실이 이미 예약돼 있어요.' }),
+    el('p', { className: 'dim', textContent: !out.pick ? `${spot}에는 빈 곳이 없어요.` : named ? `${spot}에 잡으려고 했는데, ${asked.map((r) => r.note).join(', ')} 중이에요.` : `${spot}에 비어 있는 곳 중에서 골라 주세요.` }),
+    free.length > 0 && el('div', { className: 'pick' }, el('h4', { textContent: named ? '같은 시간, 다른 회의실' : '비어 있는 회의실' }),
+      el('div', {}, ...free.map((r) => el('button', { type: 'button', title: r.name, onclick: () => open({ room: r.id }, `${r.short}, ${f.start}~${f.end}로`) },
+        r.short, r.id === out.pick && el('small', { textContent: f.people ? `${f.people}명에 추천` : '추천' }))))),
+    (named || !out.pick) && timeButtons(times, (t) => open({ room: t.id, start: t.start, end: t.end }, `${t.room}, ${t.start}~${t.end}로`), out.pick ? `${named}, 다른 시간` : '가까운 빈 시간', several),
+    el('footer', {}, el('button', { type: 'button', className: 'plain', textContent: '그만두기', onclick: async () => {
+      card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      card.classList.add('chosen');
+      await seop.cancel(slip.id);
+      say(reply('그만뒀어요. 아무것도 예약하지 않았어요.'));
+    } }), el('small', { textContent: '아직 예약하지 않았어요. 고르면 신청서가 열려요.' })));
+  return card;
+}
+
 function roomForm({ fields, practice }) {
   const date = dateField(fields.date, '날짜');
   const start = timeField(fields.start, '시작 시간');
@@ -35,32 +86,25 @@ function roomForm({ fields, practice }) {
   const hintText = (text) => el('span', { className: 'dim', textContent: text });
   let turn = 0;
   let timer = 0;
-  let picked = ''; // 사람이 직접 고른 방. 시간을 바꿔도 비어 있으면 그대로 둔다
-  let missed = ''; // 쓰고 싶었는데 이미 찬 방
-  let full = false; // 그 시간에 빈 방이 하나도 없는지
-  const guide = el('div', { className: 'near', role: 'status' });
+  let picked = fields.room || ''; // 쓰기로 한 방. 이 방이 차면 다른 방으로 몰래 바꾸지 않고 다시 고르게 한다
+  let names = {}; // 방 번호 -> 부르는 이름
+  let blocked = false; // 방을 다시 골라야 하는 상태. 그동안은 도장이 나오지 않는다
+  const guide = el('div', { className: 'near', role: 'alert' });
+  const tell = () => box.closest('.slip')?.dispatchEvent(new Event('slip-info'));
 
-  /** 왜 그 방을 못 쓰는지, 대신 무엇을 할 수 있는지 알려 준다. */
-  function showGuide({ rooms, near = [] }) {
-    const busy = rooms.filter((r) => !r.free);
-    const want = busy.find((r) => r.id === missed);
-    const now = rooms.find((r) => r.id === box.querySelector('input:checked')?.value);
-    const times = full ? near : want?.near || [];
-    const text = [];
-    if (full) {
-      text.push(el('b', { textContent: '그 시간엔 모든 회의실이 사용 중이에요.' }),
-        times.length ? ' 이 시간은 비어 있어요.' : ' 다른 날짜나 시간으로 바꿔 주세요.');
-    } else if (want) {
-      text.push(el('b', { textContent: `${josa(want.short, '은는')} 이미 예약돼 있어요. (${want.note})` }),
-        now ? ` ${josa(now.short, '으로')} 골라 뒀어요.` : '', times.length ? ` 꼭 ${josa(want.short, '을를')} 쓰려면 이 시간이 비어 있어요.` : ' 이 방은 다른 시간에도 빈 데가 없어요.');
-    } else if (busy.length) {
-      text.push(`${busy.length}곳은 이미 예약돼 있어서 빈 회의실로 골라 뒀어요.`);
+  /** 쓰려던 방이 찼을 때: 왜 안 되는지 먼저 말하고, 다른 방이나 다른 시간을 고르게 한다. */
+  function showGuide({ rooms, pick, near = [] }) {
+    const want = rooms.find((r) => r.id === picked);
+    if (pick && !want) {
+      guide.replaceChildren(el('b', { textContent: `${rooms.filter((r) => !r.free).length}곳은 그 시간에 이미 예약돼 있어요.` }), el('p', { textContent: '빈 회의실 중에서 골라 주세요.' }));
+      return;
     }
-    guide.hidden = !text.length;
-    guide.replaceChildren(...text, el('div', {}, ...times.map((t) => el('button', {
-      type: 'button', title: t.room, textContent: `${t.start}~${t.end}`,
-      onclick: () => { if (!full) picked = want.id; start.set(t.start); end.set(t.end); },
-    }))));
+    const times = pick ? want.near : near;
+    guide.replaceChildren(
+      el('b', { textContent: pick ? `${josa(want.short, '은는')} 이미 예약돼 있어요. (${want.note})` : '그 시간엔 모든 회의실이 이미 예약돼 있어요.' }),
+      el('p', { textContent: pick ? '아래에서 다른 회의실을 고르거나 시간을 바꿔 주세요.' : '다른 시간을 골라 주세요.' }),
+      timeButtons(times, (t) => { if (!pick) picked = t.id; start.set(t.start); end.set(t.end); }, pick ? `${josa(want.short, '이가')} 비는 시간` : '가까운 빈 시간'),
+    );
   }
   async function loadRooms() {
     const my = ++turn;
@@ -70,43 +114,53 @@ function roomForm({ fields, practice }) {
       out = await seop.rooms(read());
       if (my !== turn || box.closest('.done, .dropped')) return;
       const { rooms } = out;
+      names = Object.fromEntries(rooms.map((r) => [r.id, r.short]));
       const isFree = (id) => rooms.some((r) => r.free && r.id === id);
-      const keep = isFree(picked) ? picked : out.pick;
-      // 직접 고른 방, 글에서 말한 방, 방금까지 골라져 있던 방 순서로 본다. 그 방이 찼으면 그 이야기를 한다.
+      // 쓰기로 한 방, 글에서 말한 방, 방금까지 골라져 있던 방 순서로 본다.
+      if (!names[picked]) picked = ''; // 인원이 늘어서 목록에서 빠진 방
       const shown = read().roomId;
-      const wish = picked ? [picked] : out.asked?.length ? out.asked : shown ? [shown] : [];
-      missed = missed && rooms.some((r) => !r.free && r.id === missed) ? missed : '';
-      if (wish.length && !wish.some(isFree)) [missed] = wish;
-      else if (wish.some(isFree)) missed = '';
+      const wish = picked ? [picked] : out.asked?.length ? out.asked : names[shown] ? [shown] : [];
+      const busy = rooms.some((r) => !r.free);
+      // 찬 방이 섞여 있는데 어느 방인지 정한 적이 없으면 대신 고르지 않고 직접 고르게 한다.
+      blocked = rooms.length > 0 && (!out.pick || (wish.length ? !wish.some(isFree) : busy));
+      if (blocked && wish.length) [picked] = wish;
+      const keep = blocked ? '' : isFree(picked) ? picked : out.pick;
       nodes = rooms.map((room) => el('label', {
         onclick: (event) => {
           if (room.free) return;
+          // 찬 방을 누르면 원래 골라져 있던 방도 풀어서, 고른 줄 알고 도장을 찍는 일을 막는다
           event.preventDefault();
-          missed = room.id;
-          showGuide(out);
+          picked = room.id;
+          loadRooms();
         },
-      }, el('input', { type: 'radio', name: group, value: room.id, disabled: !room.free, checked: room.id === keep, onchange: () => { picked = room.id; missed = ''; showGuide(out); } }),
-      el('span', {}, room.name, room.note && el('small', { textContent: room.note }))));
+      }, el('input', {
+        type: 'radio', name: group, value: room.id, disabled: !room.free, checked: room.id === keep,
+        onchange: () => { picked = room.id; blocked = false; guide.remove(); tell(); },
+      }), el('span', {}, room.name, room.note && el('small', { textContent: room.note }))));
       if (out.login) {
         const go = el('button', { type: 'button', className: 'go', textContent: '다우오피스 로그인', onclick: () => seop.login().catch((err) => box.replaceChildren(hintText(err.message))) });
         nodes = [hintText('로그인하면 빈 회의실이 나와요.'), go];
       } else if (!rooms.length) nodes = [hintText('이 인원이 들어갈 회의실이 없어요.')];
-      else nodes.unshift(guide);
-      full = Boolean(rooms.length) && !out.pick;
+      if (blocked) {
+        nodes.unshift(guide);
+        showGuide(out);
+      }
     } catch (err) {
       if (my !== turn || box.closest('.done, .dropped')) return;
-      full = false;
+      blocked = false;
       nodes = [hintText(err.message)];
     }
     box.replaceChildren(...nodes);
-    if (nodes[0] === guide) showGuide(out);
+    tell();
   }
   /** 글자를 치는 동안 다우오피스에 계속 묻지 않도록 잠깐 기다렸다 한 번만 묻는다. */
   function askRooms() {
     clearTimeout(timer);
     if (!date.value || !start.value || !(end.value > start.value)) {
       turn += 1;
+      blocked = false;
       box.replaceChildren(hintText('날짜와 시간을 정하면 빈 회의실이 나와요.'));
+      tell();
       return;
     }
     if (!practice && !box.children.length) box.replaceChildren(hintText('빈 회의실을 찾고 있어요.'));
@@ -135,6 +189,7 @@ function roomForm({ fields, practice }) {
     const gap = start.value && end.value ? toMin(end.value) - toMin(start.value) : -1;
     LENGTHS.forEach(([, min], i) => { lengths[i].ariaPressed = String(min ? gap === min : whole); });
     askRooms();
+    tell();
   }
   for (const field of [date, start, end]) field.onChange = changed;
   changed();
@@ -142,7 +197,10 @@ function roomForm({ fields, practice }) {
   return {
     read,
     again: () => { picked = read().roomId || picked; askRooms(); }, // 방금 남이 먼저 잡았으면 다시 읽어서 알려 준다
-    problem: () => date.problem() || start.problem() || end.problem() || (full ? '그 시간엔 모든 회의실이 사용 중이에요. 다른 시간을 골라 주세요.' : ''),
+    blocked: () => blocked,
+    /** 도장에 방과 시간을 그대로 적어서, 무엇을 예약하는지 안 보고 찍는 일을 줄인다. */
+    label: () => (names[read().roomId] && end.value > start.value ? `${names[read().roomId]} ${start.value}~${end.value} 예약하기` : ''),
+    problem: () => date.problem() || start.problem() || end.problem(),
     rows: [row('날짜', date.node), row('시간', start.node, '~', end.node), el('div', { className: 'lengths' }, ...lengths), row('인원', people, '명'),
       row('회의실', box), row('구분', visit), row('목적', title)],
   };
@@ -296,7 +354,7 @@ function leaveForm({ fields, practice }) {
       line.replaceChildren(el('ol', { title: '가장 최근에 낸 휴가와 똑같이 넣어요' }, ...info.line.people.map((p) => el('li', { title: p.dept },
         el('b', { textContent: p.name }), [p.title, p.type === 'AGREEMENT' && '합의'].filter(Boolean).join(' ')))));
     }
-    lineRow.closest('.slip')?.dispatchEvent(new Event('leave-info'));
+    lineRow.closest('.slip')?.dispatchEvent(new Event('slip-info'));
   }
   /** 지금 남은 연차와, 이걸 내면 얼마나 남는지 */
   function showLeft() {
@@ -427,9 +485,11 @@ function slipCard(slip) {
     el('div', { className: 'rows' }, ...form.rows),
     slip.notes.length > 0 && el('ul', { className: 'notes' }, ...slip.notes.map((n) => el('li', { textContent: n }))),
     el('footer', {}, error, el('div', { className: 'stub' }, go, drop)));
-  card.addEventListener('leave-info', () => {
+  const goText = () => (form.separate?.() ? '도장 찍고 다우오피스 열기' : form.label?.() || kind.go);
+  card.addEventListener('slip-info', () => {
     card.querySelector('header small').textContent = promise();
-    if (!go.disabled) go.lastChild.textContent = form.separate() ? '도장 찍고 다우오피스 열기' : kind.go;
+    card.classList.toggle('blocked', Boolean(form.blocked?.()));
+    if (!go.disabled) go.lastChild.textContent = goText();
   });
   const lock = (on) => card.querySelectorAll('input, select, button').forEach((n) => {
     if (on) { n.dataset.was = n.disabled; n.disabled = true; } else n.disabled = n.dataset.was === 'true';
