@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel', 'blankSlip',
   'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'setSlipDone', 'removeSlip', 'setLook', 'saveSettings', 'openDaou', 'logoutDaou',
-  'login', 'cancelBooking', 'leave', 'checkLeaves', 'openSlip', 'version', 'checkUpdate', 'updateNow'];
+  'login', 'cancelBooking', 'leave', 'checkLeaves', 'openSlip', 'version', 'checkUpdate', 'updateNow', 'testReminder'];
 
 const api = Object.fromEntries(NAMES.map((name) => [name, async (...args) => {
   const { value, error } = await ipcRenderer.invoke(name, ...args);

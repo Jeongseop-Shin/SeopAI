@@ -17,5 +17,6 @@ module.exports = {
   settingsFile: () => path.join(home(), 'settings.json'),
   todosFile: () => path.join(home(), 'todos.json'),
   slipsFile: () => path.join(home(), 'slips.json'),
+  toldFile: () => path.join(home(), 'reminded.json'),
   loginFile: () => path.join(home(), 'daou-login.bin'),
 };

@@ -107,6 +107,21 @@
           </label>
         </fieldset>
         <fieldset>
+          <legend>알림</legend>
+          <label>회의와 할 일
+            <select id="set-remind">
+              <option value="0">알리지 않기</option>
+              <option value="5">5분 전</option>
+              <option value="10">10분 전</option>
+              <option value="15">15분 전</option>
+              <option value="30">30분 전</option>
+            </select>
+            <small>SeopAI로 잡은 회의실과 시간이 적힌 할 일을 Windows 알림으로 한 번 알려 줘요.</small>
+          </label>
+          <button type="button" class="plain" id="test-remind">알림 시험하기</button>
+          <p class="dim" id="remind-help" role="status"></p>
+        </fieldset>
+        <fieldset>
           <legend>비서</legend>
           <label>로컬 모델
             <select id="set-model"></select>

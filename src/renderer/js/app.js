@@ -100,6 +100,8 @@ async function fillSettings() {
   $('set-leave').value = settings.leaveSubmit;
   $('set-seal').value = settings.seal;
   $('set-login').checked = settings.openAtLogin;
+  $('set-remind').value = String(settings.remind);
+  $('remind-help').textContent = '';
   $('seal-preview').textContent = sealText(settings.seal);
   $('set-model').replaceChildren(...(model.list.length
     ? model.list.map((m) => el('option', { value: m, textContent: m, selected: m === model.current }))
@@ -117,6 +119,12 @@ $('logout-daou').onclick = async () => {
   $('settings-error').textContent = '';
   try { await seop.logoutDaou(); toast('다우오피스에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
 };
+$('test-remind').onclick = async () => {
+  const out = await seop.testReminder().catch(() => 'off');
+  $('remind-help').textContent = out === 'off'
+    ? '알림을 띄우지 못했어요. Windows 설정의 시스템 > 알림에서 SeopAI가 켜져 있는지 확인해 주세요.'
+    : '알림을 보냈어요. 화면에 안 보이면 Windows 설정의 시스템 > 알림에서 SeopAI를 켜고 방해 금지를 꺼 주세요.';
+};
 $('settings-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('settings-error').textContent = [workStart, workEnd, lunchStart, lunchEnd, halfAt].map((f) => f.problem()).find(Boolean) || '';
@@ -124,7 +132,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   const patch = {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
-    practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, seal: $('set-seal').value,
+    practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {

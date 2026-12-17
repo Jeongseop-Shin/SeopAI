@@ -2,14 +2,15 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
-  app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, clipboard, nativeImage,
+  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell,
 } = require('electron');
 
 const paths = require('./paths');
 const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
-const { settings, todos, slips, validDate, validTime } = require('./store');
+const { settings, todos, slips, told, validDate, validTime } = require('./store');
+const { due, prune } = require('./remind');
 const { readCommand, readMessage, readTodo } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
@@ -19,6 +20,8 @@ app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
 if (!app.requestSingleInstanceLock()) app.quit();
 
+const APP_ID = 'SeopAI';
+const TOAST_ID = '{6B0E5C1D-3C0B-4E0A-9B57-5E0A1D7C2F41}'; // 알림을 눌렀을 때 Windows가 이 앱을 찾는 번호
 const HOTKEY = 'Control+Shift+Space';
 const ICON = path.join(__dirname, '../../assets/icon.png');
 const TITLE_BAR = {
@@ -73,6 +76,9 @@ function show() {
 const toggle = () => (win.isVisible() && win.isFocused() ? win.hide() : show());
 
 app.whenReady().then(async () => {
+  if (process.platform === 'win32') {
+    try { signIn(); } catch { /* 알림 이름표를 못 붙여도 앱은 켜져야 한다 */ }
+  }
   await live.wake(() => settings.get().daouUrl, paths.loginFile()).catch(() => {}); // 안 되면 다시 로그인하면 된다
   createWindow();
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
@@ -87,8 +93,9 @@ app.whenReady().then(async () => {
   win.webContents.once('did-finish-load', () => lookForUpdate({ starting: true }));
   setInterval(lookForUpdate, 10 * 60 * 1000);
   win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); });
+  setInterval(remindSoon, 15 * 1000);
 });
-app.on('second-instance', show);
+app.on('second-instance', (_, argv) => { if (!argv.includes('--hidden')) show(); });
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); });
 
@@ -96,7 +103,56 @@ app.on('will-quit', () => { globalShortcut.unregisterAll(); });
 
 /** PC를 켜면 트레이에서 조용히 시작한다. */
 function startWithPc(on) {
-  app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: [`"${update.ROOT}"`, '--hidden'] });
+  app.setLoginItemSettings({ openAtLogin: on, name: APP_ID, path: process.execPath, args: [`"${update.ROOT}"`, '--hidden'] });
+}
+
+/**
+ * Windows는 시작 메뉴에 바로 가기가 있는 앱의 알림만 보여 준다. 설치 프로그램 없이 쓰는 앱이라 직접 만든다.
+ * 덤으로 시작 메뉴에서 SeopAI를 찾아 켤 수 있다.
+ */
+function signIn() {
+  // 예전 이름으로 등록한 자동 시작이 남아 있으면 두 번 켜진다. 이름을 바꾸기 전에 지운다.
+  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: process.execPath, args: [`"${update.ROOT}"`, '--hidden'] });
+  app.setAppUserModelId(APP_ID);
+  app.setToastActivatorCLSID(TOAST_ID);
+  const file = path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/SeopAI.lnk');
+  const link = {
+    target: process.execPath, args: `"${update.ROOT}"`, cwd: update.ROOT, description: 'SeopAI',
+    icon: path.join(update.ROOT, 'assets/icon.ico'), iconIndex: 0, appUserModelId: APP_ID, toastActivatorClsid: TOAST_ID,
+  };
+  let now = {};
+  try { now = shell.readShortcutLink(file); } catch { /* 아직 없음 */ }
+  if (['target', 'args', 'icon', 'appUserModelId'].some((k) => now[k] !== link[k])) shell.writeShortcutLink(file, 'create', link);
+}
+
+// ------------------------------------------------------------------ 알림
+
+const showing = new Set(); // 참조를 놓으면 알림을 눌러도 반응하지 않는다
+/** Windows 알림을 띄운다. 닫을 때까지 남아 있는다. @returns 'shown' | 'balloon' | 'off' */
+function notify({ title, body }) {
+  // 알림을 못 띄우면 트레이 풍선으로라도 알린다
+  const balloon = () => {
+    if (process.platform !== 'win32') return 'off';
+    tray.displayBalloon({ title, content: body, iconType: 'custom', icon: nativeImage.createFromPath(ICON) });
+    return 'balloon';
+  };
+  if (!Notification.isSupported()) return Promise.resolve(balloon());
+  return new Promise((done) => {
+    const note = new Notification({ title, body, icon: ICON, timeoutType: 'never' });
+    showing.add(note);
+    note.on('click', show);
+    note.on('close', () => showing.delete(note));
+    note.on('show', () => done('shown'));
+    note.on('failed', () => { showing.delete(note); done(balloon()); });
+    note.show();
+    setTimeout(() => done('off'), 3000);
+  });
+}
+function remindSoon() {
+  const list = due({ todos: todos.list(), slips: slips.list(), lead: settings.get().remind, now: Date.now(), told: told.list() });
+  if (!list.length) return;
+  told.save([...prune(told.list(), when.today()), ...list.map((i) => i.key)]); // 먼저 적어서 두 번 가지 않게 한다
+  list.forEach(notify);
 }
 
 let found = null; // 아직 바꾸지 않은 새 버전
@@ -424,6 +480,7 @@ const api = {
     if (next.openAtLogin !== was) startWithPc(next.openAtLogin);
     return next;
   },
+  testReminder: () => notify({ title: '10분 뒤: 알림 시험', body: '이렇게 알려 드려요. 누르면 SeopAI가 열려요.' }),
   /** 지금 버전. 방금 새 버전으로 바꿔서 켜졌으면 바뀐 점도 준다. */
   version: async () => ({ ...await update.current(), news: await update.since(arg('updated') || ''), hidden: !win.isVisible() }),
   checkUpdate: async () => {
