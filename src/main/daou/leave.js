@@ -110,5 +110,10 @@ function planLeave(f, work, { type, off, taken, today }) {
 /** 결재 문서의 상태를 신청함 상태로. 모르는 상태는 null */
 const STATES = { TEMPSAVE: 'handed', INPROGRESS: 'sent', COMPLETE: 'approved', RETURN: 'returned' };
 const stateOf = (doc) => STATES[doc?.document?.docStatus] || null;
+/** 결재한 사람이 마지막으로 남긴 의견 */
+const noteOf = (doc) => (doc?.apprFlow?.activityGroups || []).flatMap((g) => g.activities || [])
+  .filter((a) => a.type !== 'DRAFT' && String(a.comment || '').trim())
+  .sort((a, b) => String(a.completedAt || '').localeCompare(String(b.completedAt || '')))
+  .pop()?.comment.replace(/\s+/g, ' ').trim().slice(0, 120) || '';
 
-module.exports = { minutesOf, durationText, lineOf, lineKey, workdays, monthsOf, unitOf, planLeave, stateOf };
+module.exports = { minutesOf, durationText, lineOf, lineKey, workdays, monthsOf, unitOf, planLeave, stateOf, noteOf };

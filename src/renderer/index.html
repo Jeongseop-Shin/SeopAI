@@ -46,6 +46,7 @@
           <div id="todos"></div>
         </div>
         <div class="beside">
+          <p class="followed" data-only="login" hidden></p>
           <h2>바로 시키기</h2>
           <div class="quick">
             <button type="button" data-quick="room"><b>회의실 잡기</b><span>빈 신청서를 열어요</span></button>
@@ -65,6 +66,7 @@
         <button type="button" class="turn" id="month-prev" aria-label="지난달">‹</button>
         <button type="button" class="turn" id="month-next" aria-label="다음 달">›</button>
         <button type="button" class="plain" id="month-today">오늘로</button>
+        <p class="followed" role="status" hidden></p>
       </header>
       <div class="month-wrap">
         <div class="month" id="month"></div>
@@ -116,7 +118,7 @@
               <option value="15">15분 전</option>
               <option value="30">30분 전</option>
             </select>
-            <small>SeopAI로 잡은 회의실과 시간이 적힌 할 일을 Windows 알림으로 한 번 알려 줘요.</small>
+            <small>회의실 예약(다우오피스에서 직접 잡은 것도)과 시간이 적힌 할 일을 Windows 알림으로 한 번 알려 줘요. 휴가가 승인되거나 반려되면 그때도 알려요.</small>
           </label>
           <button type="button" class="plain" id="test-remind">알림 시험하기</button>
           <p class="dim" id="remind-help" role="status"></p>

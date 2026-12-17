@@ -10,6 +10,7 @@ function paintLists() {
 /** 바뀐 값으로 전체를 다시 그린다. 고치는 중이면 입력하던 내용을 지키려고 목록은 건너뛴다. */
 function paint() {
   if (!editing) paintLists();
+  paintFollowed();
   paintSlips();
   scene.update();
 }
@@ -46,18 +47,10 @@ function openPage(name) {
   document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== `page-${name}`; });
   if (name === 'settings') fillSettings();
   else paint();
-  if (name === 'slips') checkLeaves();
+  if (name === 'slips' || name === 'calendar') seop.follow();
   if (name === 'home') scene.draw();
 }
 document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () => openPage(b.dataset.page); });
-
-/** 올린 휴가가 결재됐는지 다시 읽는다. */
-async function checkLeaves() {
-  if (S.settings.practice || !S.slips.some((s) => s.docId && ['sent', 'handed', 'unsure'].includes(s.status))) return;
-  const before = JSON.stringify(S.slips.map((s) => s.status));
-  try { S.slips = await seop.checkLeaves(); } catch { return; }
-  if (JSON.stringify(S.slips.map((s) => s.status)) !== before) paint();
-}
 
 // -------------------------------------------------------------------- 설정
 
@@ -117,7 +110,7 @@ $('open-daou').onclick = async () => {
 };
 $('logout-daou').onclick = async () => {
   $('settings-error').textContent = '';
-  try { await seop.logoutDaou(); toast('다우오피스에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
+  try { await seop.logoutDaou(); await refresh(); toast('다우오피스에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
 };
 $('test-remind').onclick = async () => {
   const out = await seop.testReminder().catch(() => 'off');
@@ -184,6 +177,11 @@ seop.version().then(({ date, hash, news, hidden, packaged }) => {
 // -------------------------------------------------------------------- 시작
 
 seop.onDaouReady(() => { toast('다우오피스에 로그인했어요'); document.dispatchEvent(new Event('daou-ready')); });
+seop.onFollowed(({ slips, outside, daou, changed }) => {
+  Object.assign(S, { slips, outside, daou });
+  if (changed) paint();
+  else paintFollowed();
+});
 seop.onSlipsChanged(() => { document.dispatchEvent(new Event('leave-sent')); refresh(); });
 seop.onFocusInput(() => {
   tellLater?.();
@@ -199,4 +197,4 @@ setInterval(() => {
 }, 30000);
 
 setMode('ask');
-refresh().then(() => { $('input').focus(); checkLeaves(); });
+refresh().then(() => $('input').focus());

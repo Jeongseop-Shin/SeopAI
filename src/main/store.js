@@ -138,8 +138,9 @@ const slips = {
     writeJson(paths.slipsFile(), next);
     return next;
   },
-  setStatus(id, status) {
-    const next = slips.list().map((s) => (s.id === id ? { ...s, status } : s));
+  /** @param more { status, fields, reservationId, docId } 중에서 바뀐 것 */
+  patch(id, more) {
+    const next = slips.list().map((s) => (s.id === id ? { ...s, ...more } : s));
     writeJson(paths.slipsFile(), next);
     return next;
   },
@@ -150,10 +151,20 @@ const slips = {
   },
 };
 
+/** 다우오피스에서 가져온 내 예약과 휴가. 주소가 바뀌면 옛 주소에서 가져온 것은 버린다. */
+const outside = {
+  get(base) {
+    const { rooms = [], leaves = [], base: from } = readJson(paths.outsideFile(), {});
+    return from === base ? { rooms, leaves } : { rooms: [], leaves: [] };
+  },
+  save: (base, part) => writeJson(paths.outsideFile(), { base, ...outside.get(base), ...part }),
+  forget: () => fs.rmSync(paths.outsideFile(), { force: true }),
+};
+
 /** 이미 알린 것. 다시 시작해도 같은 알림이 두 번 가지 않게 파일에 둔다. */
 const told = {
   list: () => readJson(paths.toldFile(), []),
   save: (keys) => writeJson(paths.toldFile(), keys),
 };
 
-module.exports = { settings, todos, slips, told, validDate, validTime };
+module.exports = { settings, todos, slips, outside, told, validDate, validTime };

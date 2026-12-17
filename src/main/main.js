@@ -9,11 +9,12 @@ const paths = require('./paths');
 const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
-const { settings, todos, slips, told, validDate, validTime } = require('./store');
+const { settings, todos, slips, outside, told, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
 const { readCommand, readMessage, readTodo } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
+const mine = require('./daou/mine');
 const update = require('./update');
 
 app.setPath('userData', paths.home());
@@ -90,10 +91,12 @@ app.whenReady().then(async () => {
   tray.on('click', toggle);
   globalShortcut.register(HOTKEY, toggle);
   if (settings.get().openAtLogin) startWithPc(true); // 폴더를 옮겼어도 맞는 곳을 가리키게 한다
-  win.webContents.once('did-finish-load', () => lookForUpdate({ starting: true }));
+  win.webContents.once('did-finish-load', async () => { await lookForUpdate({ starting: true }); followDaou(); });
   setInterval(lookForUpdate, 10 * 60 * 1000);
   win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); });
   setInterval(remindSoon, 15 * 1000);
+  // 로그인이 풀렸으면 자주 물어봐야 소용없다
+  setInterval(() => { if (Date.now() - daou.tried >= (daou.login ? 30 : 5) * 60 * 1000) followDaou(); }, 60 * 1000);
 });
 app.on('second-instance', (_, argv) => { if (!argv.includes('--hidden')) show(); });
 app.on('before-quit', () => { quitting = true; });
@@ -159,17 +162,70 @@ function notify({ title, body }) {
     setTimeout(() => done('off'), 3000);
   });
 }
-function remindSoon() {
-  const list = due({ todos: todos.list(), slips: slips.list(), lead: settings.get().remind, now: Date.now(), told: told.list() });
+const fetched = () => (settings.get().practice ? { rooms: [], leaves: [] } : mine.rest(outside.get(settings.get().daouUrl), slips.list()));
+const dueNow = () => due({ todos: todos.list(), slips: slips.list(), rooms: fetched().rooms, lead: settings.get().remind, now: Date.now(), told: told.list() });
+async function remindSoon() {
+  let list = dueNow();
   if (!list.length) return;
+  // 방금 취소하거나 옮긴 회의를 알리지 않게 한 번 더 맞춰 본다. 못 맞춰도 알림은 간다.
+  if (list.some((i) => i.room) && !daou.login && Date.now() - daou.tried > 60 * 1000) {
+    await Promise.race([followDaou(), new Promise((done) => { setTimeout(done, 8000); })]);
+    list = dueNow();
+    if (!list.length) return;
+  }
   told.save([...prune(told.list(), when.today()), ...list.map((i) => i.key)]); // 먼저 적어서 두 번 가지 않게 한다
   list.forEach(notify);
 }
 
+// -------------------------------------------------- 다우오피스 따라가기
+
+const daou = { tried: 0, at: 0, login: false, problem: '' }; // login은 다시 로그인해야 하는지
+let following = null;
+/**
+ * 다우오피스에서 직접 잡거나 바꾼 예약과 휴가를 달력에 맞추고, 휴가가 승인되거나 반려됐으면 알린다.
+ * 오류를 던지지 않는다. 안 되면 가진 것을 그대로 두고 다음에 다시 한다.
+ */
+function followDaou() {
+  const cfg = settings.get();
+  if (cfg.practice || !cfg.daouUrl) return Promise.resolve();
+  following ??= follow(cfg).finally(() => { following = null; });
+  return following;
+}
+async function follow(cfg) {
+  const url = cfg.daouUrl;
+  const shown = () => JSON.stringify([slips.list(), outside.get(url)]);
+  const before = shown();
+  const news = [];
+  Object.assign(daou, { tried: Date.now(), login: false, problem: '' });
+  for (const part of [mine.rooms, mine.leaves]) {
+    try {
+      const out = await part({ slips: slips.list(), before: outside.get(url), work: cfg, today: when.today(), now: Date.now(), read: live.reader(url) });
+      const now = settings.get();
+      if (now.practice || now.daouUrl !== url) return; // 읽는 사이에 설정을 바꿨다
+      out.patches.forEach(([id, patch]) => slips.patch(id, patch));
+      outside.save(url, out.kept);
+      news.push(...out.news);
+    } catch (err) {
+      daou.problem = err.message;
+      daou.login = Boolean(err.needLogin);
+      if (daou.login) break;
+    }
+  }
+  if (!daou.problem) daou.at = Date.now();
+  for (const { state, fields, note } of news) {
+    notify({
+      title: state === 'approved' ? '휴가가 승인됐어요' : '휴가가 반려됐어요',
+      body: [`${spanText(fields)} ${fields.type}`, state === 'returned' && (note ? `의견: ${note}` : '이유는 다우오피스에서 확인해 주세요.')].filter(Boolean).join('\n'),
+    });
+  }
+  if (!win.isDestroyed()) win.webContents.send('followed', { ...daouState(), changed: shown() !== before });
+}
+const daouState = () => ({ slips: slips.list(), outside: fetched(), daou });
+
 let found = null; // 아직 바꾸지 않은 새 버전
 let lookedAt = 0;
 /** 지금 다시 시작해도 잃을 것이 없는지 */
-const nothingToLose = async () => !pending.size && !live.isBusy() && BrowserWindow.getAllWindows().length === 1
+const nothingToLose = async () => !pending.size && !following && !live.isBusy() && BrowserWindow.getAllWindows().length === 1
   && win.webContents.executeJavaScript('isIdle()').catch(() => false);
 
 /** 새 버전을 찾아본다. 켜자마자거나 창을 숨겨 둔 동안에는 알아서 바꾸고, 쓰는 중이면 버튼만 보여 준다. */
@@ -317,6 +373,7 @@ function openLogin() {
   live.login(settings.get().daouUrl, () => {
     win.webContents.send('daou-ready');
     win.show();
+    followDaou();
   });
 }
 
@@ -358,22 +415,6 @@ async function leaveFor(fields, fresh) {
   }
 }
 
-/** 올린 휴가가 결재됐는지 다우오피스에서 다시 읽는다. 로그인이 풀렸으면 조용히 넘어간다. */
-async function checkLeaves() {
-  const cfg = settings.get();
-  const open = slips.list().filter((s) => s.docId && ['sent', 'handed', 'unsure'].includes(s.status)).slice(0, 30);
-  if (cfg.practice) return slips.list();
-  for (const s of open) {
-    try {
-      const status = await live.docState(cfg.daouUrl, s.docId);
-      if (status && status !== s.status) slips.setStatus(s.id, status);
-    } catch (err) {
-      if (err.needLogin) break;
-    }
-  }
-  return slips.list();
-}
-
 async function sendLeave(f, cfg) {
   const { type } = await live.leave(cfg.daouUrl, { kind: f.kind }, { work: cfg, today: when.today() }).catch(askLogin);
   if (!type) {
@@ -384,7 +425,7 @@ async function sendLeave(f, cfg) {
   }
   const done = await live.applyLeave(cfg.daouUrl, f, {
     work: cfg, today: when.today(), auto: cfg.leaveSubmit === 'auto',
-    onClose: async () => { await checkLeaves(); win.webContents.send('slips-changed'); },
+    onClose: async () => { await followDaou(); win.webContents.send('slips-changed'); },
   }).catch(askLogin);
   const line = `${spanText(f)}, ${f.type}`;
   const text = {
@@ -402,7 +443,9 @@ async function cancelBooking(id) {
   const slip = slips.list().find((s) => s.id === id);
   if (slip?.status !== 'booked' || !slip.reservationId) throw new Error('취소할 수 있는 예약이 아니에요.');
   await live.cancel(settings.get().daouUrl, slip.reservationId).catch(askLogin);
-  return slips.setStatus(id, 'cancelled');
+  const url = settings.get().daouUrl;
+  outside.save(url, { rooms: outside.get(url).rooms.filter((r) => r.id !== slip.reservationId) });
+  return slips.patch(id, { status: 'cancelled' });
 }
 
 async function approve(id, fields) {
@@ -448,7 +491,7 @@ async function approve(id, fields) {
 // 화면에서 부를 수 있는 일은 아래가 전부다.
 const api = {
   state: async () => ({
-    today: when.today(), settings: settings.get(), todos: todos.list(), slips: slips.list(), model: await modelState(),
+    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(), ...daouState(),
   }),
   ask: (text) => ask(String(text).slice(0, 2000)),
   digest: async (text, received) => readMessage(String(text).slice(0, 20000), {
@@ -456,7 +499,8 @@ const api = {
   }),
   rooms: (fields) => roomsFor(fields || {}),
   leave: (fields, fresh) => leaveFor(fields || {}, fresh),
-  checkLeaves: () => checkLeaves(),
+  /** 달력이나 신청함을 열면 다우오피스와 다시 맞춘다. 결과는 followed로 알린다. */
+  follow: () => { if (Date.now() - daou.tried > 10 * 1000) followDaou(); },
   /** 신청서의 결재 문서를 연다. */
   openSlip: (id) => {
     const slip = slips.list().find((s) => s.id === String(id));
@@ -486,9 +530,10 @@ const api = {
     if (TITLE_BAR[look]) win.setTitleBarOverlay?.(TITLE_BAR[look]);
   },
   saveSettings: (patch) => {
-    const was = settings.get().openAtLogin;
+    const was = settings.get();
     const next = settings.save(patch || {});
-    if (next.openAtLogin !== was) startWithPc(next.openAtLogin);
+    if (next.openAtLogin !== was.openAtLogin) startWithPc(next.openAtLogin);
+    if (next.practice !== was.practice || next.daouUrl !== was.daouUrl) followDaou();
     return next;
   },
   testReminder: () => notify({ title: '10분 뒤: 알림 시험', body: '이렇게 알려 드려요. 누르면 SeopAI가 열려요.' }),
@@ -505,7 +550,12 @@ const api = {
     return 'going';
   })(),
   openDaou: () => { live.show(settings.get().daouUrl); },
-  logoutDaou: () => live.logout(settings.get().daouUrl, paths.loginFile()),
+  logoutDaou: async () => {
+    await following;
+    await live.logout(settings.get().daouUrl, paths.loginFile());
+    outside.forget();
+    Object.assign(daou, { tried: Date.now(), at: 0, login: true });
+  },
 };
 for (const [name, run] of Object.entries(api)) {
   ipcMain.handle(name, async (event, ...args) => {

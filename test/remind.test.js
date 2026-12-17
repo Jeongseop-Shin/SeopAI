@@ -30,6 +30,12 @@ test('실제로 잡힌 것과 시각이 있는 할 일만', () => {
   assert.deepEqual([list(todo({ done: true })), list(todo({ time: null })), list(todo({ date: null }))], [[], [], []]);
 });
 
+test('다우오피스에서 가져온 예약도 알리고, 종일 예약은 알리지 않는다', () => {
+  const own = { id: '77', date: '2026-12-18', start: '15:00', end: '16:30', title: '', room: '다라룸' };
+  const [hit, ...more] = run('14:50:00', { slips: [], rooms: [own, { ...own, id: '78', start: '', end: '' }] });
+  assert.deepEqual([hit.title, hit.body, hit.room, more], ['10분 뒤: 회의', '오후 3:00~오후 4:30\n다라룸', true, []]);
+});
+
 test('시각을 바꾸면 다시 알리고, 끄면 알리지 않는다', () => {
   const [first] = run('14:55:00');
   const moved = due({ todos: [], slips: [room({}, { start: '15:30' })], lead: 10, told: [first.key], now: time('15:20:00') });

@@ -13,10 +13,11 @@ const { iso, toRooms, clashes, usedText, listRooms, closedReason } = require('./
 const page = require('./page');
 const savedLogin = require('./keep');
 const leavePage = require('./leavepage');
-const { lineOf, lineKey, monthsOf, planLeave, stateOf, durationText } = require('./leave');
+const { lineOf, lineKey, monthsOf, planLeave, stateOf, noteOf, durationText } = require('./leave');
 
 const PARTITION = 'persist:daou';
 const LIST = (assetId) => `/gw/app/asset/${assetId}/list/reservation`;
+const MINE = '/gw/api/asset/my/reservation/remnant';
 const LEAVE = '/ehr/app/leave/my-leave-status';
 const DOC = (id) => `/gw/app/approval/document/${id}/integration/popup`;
 
@@ -77,7 +78,7 @@ async function ask(base, path) {
   }
   const json = /json/.test(res.headers.get('content-type') || '');
   if (res.status === 401 || res.status === 403 || (res.ok && !json)) throw new NeedLogin();
-  if (!res.ok) throw new Error(`다우오피스가 응답하지 않아요 (${res.status}).`);
+  if (!res.ok) throw Object.assign(new Error(`다우오피스가 응답하지 않아요 (${res.status}).`), { status: res.status });
   return (await res.json()).data;
 }
 
@@ -257,7 +258,7 @@ const book = (base, want) => alone(async () => {
 
 /** SeopAI로 잡은 예약 하나를 취소하고, 내 예약 목록에서 사라졌는지 확인한다. */
 const cancel = (base, id) => alone(async () => {
-  const mine = async () => (await get(base, '/gw/api/asset/my/reservation/remnant')).some((r) => String(r.id) === id);
+  const mine = async () => (await get(base, MINE)).some((r) => String(r.id) === id);
   if (!(await mine())) return; // 다우오피스에서 이미 취소했다
   const out = await perform(base, '/gw/app/asset', page.cancelBooking, id);
   if (out.before) throw new Error(`취소하지 못했어요. ${out.before}.`);
@@ -330,7 +331,16 @@ async function leave(base, want, { work, today, fresh = false }) {
   return out;
 }
 
-const docState = async (base, id) => stateOf(await docOf(base, id));
+/** 내 예약과 휴가를 따라갈 때 읽는 방법. 모두 읽기만 한다. */
+const reader = (base) => ({
+  rooms: () => get(base, MINE),
+  room: (roomId, id) => { const [asset, item] = roomId.split(':'); return get(base, `/gw/api/asset/${asset}/item/${item}/reservation/${id}`); },
+  leaves: async () => {
+    const [coming, past] = await Promise.all([get(base, '/api/leave/normal/my/upcoming'), get(base, '/api/leave/normal/my/past')]);
+    return { coming: coming?.elements || [], past: past?.elements || [] };
+  },
+  doc: async (id) => { const doc = await docOf(base, id); return { state: stateOf(doc), note: noteOf(doc) }; },
+});
 
 /**
  * 휴가를 낸다: 신청 창 채우기, 결재선 넣기, 결재요청.
@@ -390,4 +400,4 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
   return { docId, state: 'unsure', why: '결재요청을 눌렀지만 올라갔는지 확인하지 못했어요' };
 });
 
-module.exports = { isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, docState, DOC };
+module.exports = { isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, reader, DOC };

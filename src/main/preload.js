@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel', 'blankSlip',
   'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'setSlipDone', 'removeSlip', 'setLook', 'saveSettings', 'openDaou', 'logoutDaou',
-  'login', 'cancelBooking', 'leave', 'checkLeaves', 'openSlip', 'version', 'checkUpdate', 'updateNow', 'testReminder'];
+  'login', 'cancelBooking', 'leave', 'follow', 'openSlip', 'version', 'checkUpdate', 'updateNow', 'testReminder'];
 
 const api = Object.fromEntries(NAMES.map((name) => [name, async (...args) => {
   const { value, error } = await ipcRenderer.invoke(name, ...args);
@@ -11,6 +11,7 @@ const api = Object.fromEntries(NAMES.map((name) => [name, async (...args) => {
   return value;
 }]));
 api.onDaouReady = (run) => { ipcRenderer.on('daou-ready', () => run()); };
+api.onFollowed = (run) => { ipcRenderer.on('followed', (_, now) => run(now)); };
 api.onSlipsChanged = (run) => { ipcRenderer.on('slips-changed', () => run()); };
 api.onUpdate = (run) => { ipcRenderer.on('update-ready', (_, found) => run(found)); };
 api.onFocusInput = (run) => { ipcRenderer.on('focus-input', () => run()); };

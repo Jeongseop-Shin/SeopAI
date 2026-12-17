@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const { WEEK, addDays, mondayOf, toMin } = when;
 
 /** 메인 프로세스에서 받아 온 값. 화면은 항상 이 값만 보고 그린다. */
-const S = { today: '', settings: {}, todos: [], slips: [], model: { running: false, list: [], current: '' } };
+const S = { today: '', settings: {}, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, model: { running: false, list: [], current: '' } };
 
 /** 글자는 모두 텍스트로 넣는다. 받은 메시지에 섞인 HTML이 실행되지 않게 하기 위해서다. */
 function el(tag, props = {}, ...children) {
@@ -39,7 +39,7 @@ function sealText(text) {
   return text.length > 2 ? `${text.slice(0, half)}\n${text.slice(half)}` : text;
 }
 
-/** 실제로 잡힌 신청만 일정에 보인다. 연습과 취소한 것은 신청함에만 남긴다. */
+/** 실제로 잡힌 신청과 다우오피스에서 가져온 것만 일정에 보인다. 연습과 취소한 것은 신청함에만 남긴다. */
 function itemsOn(date) {
   const list = S.todos.filter((t) => t.date === date && !t.done)
     .map((t) => ({ kind: 'todo', time: t.time || '', text: t.task, todo: t }));
@@ -47,9 +47,17 @@ function itemsOn(date) {
     if (['practice', 'cancelled', 'unsure', 'returned'].includes(s.status)) continue;
     const f = s.fields;
     if (s.type === 'room' && f.date === date) {
-      list.push({ kind: 'room', time: f.start, text: f.title || f.room || '회의실' });
+      list.push({ kind: 'room', time: f.start, end: f.end, text: f.title || f.room || '회의실', where: f.title && f.room });
     }
     if (s.type === 'leave' && f.date <= date && date <= f.endDate) list.push({ kind: 'leave', time: f.start || '', text: f.type });
+  }
+  for (const r of S.outside.rooms) {
+    if (r.date > date || date > r.endDate) continue;
+    const first = r.date === date;
+    list.push({ kind: 'room', time: first ? r.start : '', end: first ? r.end : '', text: r.title || r.room || '회의실', where: r.title && r.room });
+  }
+  for (const l of S.outside.leaves) {
+    for (const d of l.days) if (d.date === date) list.push({ kind: 'leave', time: d.start, end: d.end, text: d.name, where: l.status === 'sent' ? '결재 진행 중' : '' });
   }
   return list.sort((a, b) => (a.time || '~').localeCompare(b.time || '~'));
 }

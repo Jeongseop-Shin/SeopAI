@@ -116,6 +116,11 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .page-head button { -webkit-app-region: no-drag; }
 .page-head h1 { font-size: 30px; font-weight: 850; letter-spacing: -.02em; margin-right: 12px; }
 .lead { padding: 0 32px 18px; color: var(--ink-2); }
+.followed { font-size: 13px; color: var(--ink-2); }
+.followed button { padding: 4px 12px; margin-left: 10px; font-size: 13px; }
+.page-head .followed { margin-left: auto; text-align: right; }
+.beside .followed { padding: 12px 14px; margin-bottom: 18px; border-radius: 10px; background: var(--soft); }
+.beside .followed button { display: block; margin: 8px 0 0; }
 .turn { width: 34px; height: 34px; padding: 0; font-size: 22px; line-height: 1; color: var(--ink-2); }
 .turn:hover { background: var(--soft); color: var(--ink); }
 
@@ -226,6 +231,7 @@ details > button { margin: 6px 0 0 -12px; }
 .plan { padding: 7px 10px; margin-bottom: 5px; border-radius: 8px; font-weight: 650; background: var(--room-soft); color: var(--room); }
 .plan.leave { background: var(--leave-soft); color: var(--leave); }
 .plan b { margin-right: 6px; }
+.plan small { display: block; font-size: 13px; font-weight: 500; opacity: .85; }
 
 /* ------------------------------------------------------------ 신청함 */
 #slips { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; padding: 0 32px 40px; }
