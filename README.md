@@ -93,4 +93,17 @@ src/main/remind.js      미리 알릴 회의와 할 일 고르기
 src/renderer/js/        scene.js 풍경, todos.js 할 일, calendar.js 달력, slips.js 신청서, chat.js 비서
 ```
 
+## exe로 나눠 주기
+
+```
+npm run dist
+```
+
+`dist\SeopAI-<버전>.exe` 하나가 나와요. 받은 사람은 Node.js나 깃 없이 더블클릭만 하면 돼요.
+
+- 설치 없이 켤 때마다 임시 폴더에 풀어서 실행해요. 처음 켜질 때 몇 초 걸려요.
+- 서명하지 않은 exe라 처음에 "Windows의 PC 보호" 창이 뜨면 **추가 정보, 실행**을 눌러요.
+- 시작 메뉴 바로 가기와 자동 시작은 처음 켠 exe 파일을 가리켜요. exe를 다른 폴더로 옮겼으면 한 번 더 켜면 다시 맞춰져요.
+- exe는 깃으로 새 버전을 받지 않아요. 고친 뒤에는 다시 빌드해서 새 exe를 보내야 해요. 설정의 버전 옆 커밋(`+`가 붙으면 커밋 안 된 코드)으로 어느 빌드인지 알 수 있어요.
+
 테스트는 `npm test`로 돌려요. 글꼴은 [Wanted Sans](https://github.com/wanteddev/wanted-sans)(OFL)예요.

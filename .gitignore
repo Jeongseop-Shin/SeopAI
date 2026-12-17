@@ -9,3 +9,6 @@ auth*.json
 *.log
 .DS_Store
 Thumbs.db
+
+# exe 빌드할 때 만드는 버전 정보
+src/main/build.json

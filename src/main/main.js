@@ -101,9 +101,20 @@ app.on('will-quit', () => { globalShortcut.unregisterAll(); });
 
 // ---------------------------------------------------------------- 새 버전
 
+/**
+ * 이 앱을 켜는 방법. 자동 시작과 시작 메뉴 바로 가기가 같이 쓴다.
+ * exe로 받은 앱은 켤 때마다 임시 폴더에 풀리므로 원래 exe 파일을 가리키고, 아이콘도 exe에 든 것을 쓴다.
+ */
+const LAUNCH = update.packaged
+  ? (() => {
+    const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    return { path: exe, args: [], cwd: path.dirname(exe), icon: exe };
+  })()
+  : { path: process.execPath, args: [`"${update.ROOT}"`], cwd: update.ROOT, icon: path.join(update.ROOT, 'assets/icon.ico') };
+
 /** PC를 켜면 트레이에서 조용히 시작한다. */
 function startWithPc(on) {
-  app.setLoginItemSettings({ openAtLogin: on, name: APP_ID, path: process.execPath, args: [`"${update.ROOT}"`, '--hidden'] });
+  app.setLoginItemSettings({ openAtLogin: on, name: APP_ID, path: LAUNCH.path, args: [...LAUNCH.args, '--hidden'] });
 }
 
 /**
@@ -112,13 +123,13 @@ function startWithPc(on) {
  */
 function signIn() {
   // 예전 이름으로 등록한 자동 시작이 남아 있으면 두 번 켜진다. 이름을 바꾸기 전에 지운다.
-  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: process.execPath, args: [`"${update.ROOT}"`, '--hidden'] });
+  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: LAUNCH.path, args: [...LAUNCH.args, '--hidden'] });
   app.setAppUserModelId(APP_ID);
   app.setToastActivatorCLSID(TOAST_ID);
   const file = path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/SeopAI.lnk');
   const link = {
-    target: process.execPath, args: `"${update.ROOT}"`, cwd: update.ROOT, description: 'SeopAI',
-    icon: path.join(update.ROOT, 'assets/icon.ico'), iconIndex: 0, appUserModelId: APP_ID, toastActivatorClsid: TOAST_ID,
+    target: LAUNCH.path, args: LAUNCH.args.join(' '), cwd: LAUNCH.cwd, description: 'SeopAI',
+    icon: LAUNCH.icon, iconIndex: 0, appUserModelId: APP_ID, toastActivatorClsid: TOAST_ID,
   };
   let now = {};
   try { now = shell.readShortcutLink(file); } catch { /* 아직 없음 */ }

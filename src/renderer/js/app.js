@@ -171,8 +171,9 @@ $('check-update').onclick = async () => {
   $('check-update').disabled = false;
 };
 seop.onUpdate(showUpdate);
-seop.version().then(({ date, hash, news, hidden }) => {
+seop.version().then(({ date, hash, news, hidden, packaged }) => {
   $('version').textContent = `${shortDate(date)} 버전 (${hash})`;
+  $('check-update').hidden = !!packaged; // exe로 받은 앱은 새 exe를 다시 받아야 한다
   if (!news.length) return;
   const tell = () => toast(`새 버전으로 바꿨어요: ${news[0]}${news.length > 1 ? ` 외 ${news.length - 1}개` : ''}`);
   // 트레이에서 조용히 켜졌으면 창을 처음 열 때 알린다.
