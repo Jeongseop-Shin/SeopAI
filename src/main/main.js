@@ -19,7 +19,12 @@ const update = require('./update');
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) {
+  // 이미 켜져 있으면 그쪽이 창을 연다. 준비를 시작하기 전에 바로 끝내야 같은 캐시 폴더를 두고 다투지 않는다.
+  // 한글은 Windows 터미널에서 깨질 수 있어서 영어로 적는다.
+  console.log('SeopAI is already running.');
+  app.exit(0);
+}
 
 const APP_ID = 'SeopAI';
 const TOAST_ID = '{6B0E5C1D-3C0B-4E0A-9B57-5E0A1D7C2F41}'; // 알림을 눌렀을 때 Windows가 이 앱을 찾는 번호
