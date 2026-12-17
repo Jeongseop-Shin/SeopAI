@@ -90,6 +90,14 @@ input[type=text], input[type=date], input[type=time], input[type=number], select
 }
 input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margin: 0; flex: none; }
 
+/* 끝냄 체크. 올려 두면 체크가 흐리게 먼저 보인다. */
+.tick { appearance: none; display: grid; place-items: center; width: 20px !important; height: 20px !important; border: 1.5px solid #9aa3d0; border-radius: 6px; background: transparent; cursor: pointer; transition: background .12s, border-color .12s; }
+.tick::before { content: ''; width: 11px; height: 11px; background: currentColor; clip-path: polygon(14% 44%, 0 60%, 42% 96%, 100% 20%, 85% 6%, 40% 66%); opacity: 0; transition: opacity .12s; }
+.tick:hover { border-color: currentColor; }
+.tick:hover::before { opacity: .35; }
+.tick:checked { border-color: var(--go); background: var(--go); color: var(--go-ink); }
+.tick:checked::before { opacity: 1; }
+
 /* 글로 적는 날짜, 시간 칸 */
 .typed { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .typed input[type=text] { flex: 1; width: 0; min-width: 0; padding-right: 32px; }
@@ -185,7 +193,8 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .board .top small { flex: none; margin-left: auto; color: #b9c0ee; }
 .board ul { max-height: calc(46vh - 44px); overflow-y: auto; }
 .board li { display: flex; align-items: center; gap: 4px; padding-left: 14px; border-top: 1px solid #2c3168; }
-.board li input { accent-color: var(--lamp); }
+.board li .tick { border-color: #7f88c4; color: #fff; }
+.board li.due-over .tick { border-color: #fff; }
 .board li button { flex: 1; min-width: 0; min-height: 38px; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 14px 4px 8px; border-radius: 0; text-align: left; }
 .board li button:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .board li b { font-weight: 850; letter-spacing: -.02em; }
@@ -223,23 +232,40 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .add { display: flex; gap: 8px; }
 .add input { flex: 1; padding: 10px 14px; border-color: transparent; }
 .add input:focus { border-color: var(--focus); outline: 0; }
-.list h3 { display: flex; gap: 7px; margin: 20px 0 2px; font-size: 14px; font-weight: 750; }
-.list h3 span { color: var(--ink-2); font-weight: 600; }
-.list h3.late, .late { color: var(--bad) !important; }
-.task { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-.task input { margin-top: 3px; }
-.task .text { flex: 1; min-width: 0; padding: 0; text-align: left; border-radius: 3px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; }
-.task .text:hover span { text-decoration: underline; text-decoration-color: var(--ink-2); text-underline-offset: 3px; }
+.list h3 { display: flex; align-items: baseline; gap: 7px; margin: 24px 2px 8px; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+.list h3 span { color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.list h3.late { color: var(--bad); }
+.sheet { padding: 4px 6px; border-radius: 14px; background: var(--paper); }
+#todos > .sheet:first-child { margin-top: 14px; }
+.on-day { display: grid; grid-template-columns: 70px minmax(0, 1fr); padding: 4px 0; }
+.on-day + .on-day { border-top: 1px solid var(--line); }
+.on-date { justify-self: start; align-self: start; display: flex; align-items: baseline; gap: 4px; margin: 5px 0 0 4px; padding: 2px 8px; border-radius: 8px; line-height: 27px; white-space: nowrap; }
+.on-date b { font-size: 18px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.on-date span { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.on-date.now { background: var(--lamp); color: #1c2046; }
+.on-date.now span { color: #1c2046; }
+.on-date.gone, .on-date.gone span { color: var(--bad); }
+.task { display: flex; align-items: flex-start; gap: 11px; padding: 9px 4px 9px 10px; border-radius: 9px; }
+.task:hover { background: var(--soft); }
+.task .tick { margin-top: 2px; }
+.task .text { flex: 1; min-width: 0; padding: 0; text-align: left; border-radius: 3px; display: flex; justify-content: space-between; gap: 0 14px; }
 .task small { color: var(--ink-2); line-height: 23px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.task .drop { width: 24px; height: 24px; padding: 0; font-size: 19px; line-height: 1; color: var(--ink-2); }
-.task .drop:hover { background: var(--soft); color: var(--bad); }
+.task .text span { font-weight: 550; }
+/* 지우기는 줄에 올리거나 키보드로 왔을 때만 보인다 */
+.task .drop { width: 24px; height: 24px; padding: 0; font-size: 19px; line-height: 1; color: var(--ink-2); opacity: 0; margin: 0 -2px 0 -7px; }
+.task:hover .drop, .task:focus-within .drop { opacity: 1; }
+.task .drop:hover { background: var(--paper); color: var(--bad); }
 .task.done .text { color: var(--ink-2); text-decoration: line-through; }
 .dragging { opacity: .4; }
 [draggable=true] { cursor: grab; }
-.edit { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.edit { padding: 8px 6px 8px 8px; }
 .edit form { display: grid; gap: 8px; }
 .edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-details { margin-top: 24px; color: var(--ink-2); }
+.edit-foot .typed { flex: 1 1 120px; }
+.edit-foot .grow { flex: 1 0 100%; }
+.edit-foot .grow + button { margin-left: auto; }
+details { margin-top: 26px; color: var(--ink-2); }
+details .sheet { margin-top: 8px; }
 summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 details > button { margin: 6px 0 0 -12px; }
 

@@ -61,16 +61,15 @@ function draggable(node, todo) {
   return node;
 }
 
-/** 날짜별로 묶인 목록에서는 시간만 보여 준다. */
+/** 날짜가 옆에 따로 적힌 곳에서는 시간만 보여 준다. */
 function todoRow(t, onDay = false) {
   if (t.id === editing) return editRow(t);
-  const box = el('input', { type: 'checkbox', checked: t.done, ariaLabel: `끝냄: ${t.task}` });
+  const box = el('input', { type: 'checkbox', className: 'tick', checked: t.done, ariaLabel: `끝냄: ${t.task}` });
   box.onchange = async () => { S.todos = await seop.setDone(t.id, box.checked); paint(); };
-  const late = !t.done && t.date && t.date < S.today;
   const at = onDay ? t.time : whenText(t);
   const text = el('button', { type: 'button', className: 'text', title: '눌러서 고치기' },
     el('span', { textContent: t.task }),
-    at && el('small', { className: late ? 'late' : '', textContent: at }));
+    at && el('small', { textContent: at }));
   text.onclick = () => editTodo(t.id);
   const drop = el('button', { type: 'button', className: 'drop', textContent: '×', title: '지우기', ariaLabel: `지우기: ${t.task}` });
   drop.onclick = (event) => removeTodos([t], event);
@@ -128,6 +127,19 @@ function paintWeek() {
   $('week-prev').ariaLabel = '이전 주';
 }
 
+/** 같은 날 할 일을 날짜 하나 옆에 모은다. 한 주 띠와 같은 모양으로 적는다. */
+function dayBlock(date, list) {
+  const sameMonth = date && date.slice(0, 7) === S.today.slice(0, 7);
+  const label = date
+    ? [el('b', { textContent: sameMonth ? parts(date)[2] : `${parts(date)[1]}/${parts(date)[2]}` }), el('span', { textContent: dayOf(date) })]
+    : [el('span', { textContent: '미정' })];
+  const kind = !date ? ' none' : date === S.today ? ' now' : date < S.today ? ' gone' : '';
+  return el('div', { className: 'on-day' },
+    el('p', { className: `on-date${kind}`, title: date ? longDate(date) : '날짜를 정하지 않았어요' }, ...label),
+    el('ul', {}, ...list.map((t) => todoRow(t, true))));
+}
+const sheet = (...blocks) => el('div', { className: 'sheet' }, ...blocks);
+
 function paintTodos() {
   const { today } = S;
   const open = S.todos.filter((t) => !t.done).sort(byTime);
@@ -140,19 +152,21 @@ function paintTodos() {
 
   if (pickedDay) {
     const list = S.todos.filter((t) => t.date === pickedDay).sort(byTime);
-    nodes.push(list.length ? el('ul', {}, ...list.map((t) => todoRow(t, true))) : el('p', { className: 'empty', textContent: '이 날은 비어 있어요.' }));
+    nodes.push(list.length ? sheet(el('ul', {}, ...list.map((t) => todoRow(t, true)))) : el('p', { className: 'empty', textContent: '이 날은 비어 있어요.' }));
   } else {
     const weekend = addDays(mondayOf(today), 6);
     const groups = [
       ['지났어요', (t) => t.date && t.date < today, 'late'],
       ['오늘', (t) => t.date === today],
       ['이번 주', (t) => t.date > today && t.date <= weekend],
-      ['그 뒤', (t) => t.date && t.date > weekend],
+      ['다음 주부터', (t) => t.date && t.date > weekend],
       ['날짜 없음', (t) => !t.date],
     ];
     for (const [name, test, cls = ''] of groups) {
       const list = open.filter(test);
-      if (list.length) nodes.push(el('h3', { className: cls }, name, el('span', { textContent: list.length })), el('ul', {}, ...list.map((t) => todoRow(t, name === '오늘'))));
+      if (!list.length) continue;
+      const dates = [...new Set(list.map((t) => t.date))];
+      nodes.push(el('h3', { className: cls }, name, el('span', { textContent: list.length })), sheet(...dates.map((d) => dayBlock(d, list.filter((t) => t.date === d)))));
     }
     if (!open.length) {
       nodes.push(el('p', { className: 'empty', textContent: done.length ? '남은 일이 없어요. 건물 불도 다 꺼졌어요.' : '할 일을 적으면 건물 창문에 불이 켜져요. 끝낼 때마다 하나씩 꺼져요.' }));
@@ -161,7 +175,7 @@ function paintTodos() {
       const wasOpen = $('todos').querySelector('details')?.open;
       nodes.push(el('details', { open: Boolean(wasOpen) },
         el('summary', { textContent: `끝낸 일 ${done.length}개` }),
-        el('ul', {}, ...done.map((t) => todoRow(t))),
+        sheet(el('ul', {}, ...done.map((t) => todoRow(t)))),
         el('button', { type: 'button', className: 'plain', textContent: '끝낸 일 지우기', onclick: (e) => removeTodos(done, e) })));
     }
   }

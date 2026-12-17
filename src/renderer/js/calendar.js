@@ -36,7 +36,7 @@ function paintCalendar() {
   $('day-list').replaceChildren(
     ...booked.map((x) => el('p', { className: `plan ${x.kind}` }, x.time && el('b', { textContent: x.end ? `${x.time}~${x.end}` : x.time }), x.text,
       x.where && el('small', { textContent: x.where }))),
-    list.length ? el('ul', {}, ...list.map((t) => todoRow(t, true)))
+    list.length ? sheet(el('ul', {}, ...list.map((t) => todoRow(t, true))))
       : booked.length ? '' : el('p', { className: 'empty', textContent: '이 날은 비어 있어요. 다른 날의 할 일을 끌어다 놓을 수 있어요.' }));
 }
 

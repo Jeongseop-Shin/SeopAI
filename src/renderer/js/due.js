@@ -69,7 +69,7 @@ function paintBoard(list) {
   ].filter(Boolean)));
   $('board-items').hidden = !open;
   $('board-items').replaceChildren(...list.map(({ todo, tone, label, when: at }) => {
-    const box = el('input', { type: 'checkbox', ariaLabel: `끝냄: ${todo.task}` });
+    const box = el('input', { type: 'checkbox', className: 'tick', ariaLabel: `끝냄: ${todo.task}` });
     box.onchange = async () => {
       S.todos = await seop.setDone(todo.id, true);
       paint();
