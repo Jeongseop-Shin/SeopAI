@@ -19,24 +19,28 @@ function goesTo(host, cookie) {
   return host === domain || (!cookie.hostOnly && host.endsWith(`.${domain}`));
 }
 
-function read(file, host) {
+async function read(file, host) {
   try {
-    const kept = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+    const { result } = await safeStorage.decryptStringAsync(fs.readFileSync(file));
+    const kept = JSON.parse(result);
     return kept.host === host && Date.now() - kept.at < LAST ? kept.cookies : [];
   } catch {
     return []; // 없거나 못 읽으면 다시 로그인하면 된다
   }
 }
-function write(file, host, cookies) {
-  if (!safeStorage.isEncryptionAvailable()) return; // 잠글 수 없으면 저장하지 않는다
+/** 잠그는 동안 더 새로운 변화가 생겼으면(stale) 그쪽에 맡기고 쓰지 않는다. */
+async function write(file, host, cookies, stale) {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) return; // 잠글 수 없으면 저장하지 않는다
+  const locked = await safeStorage.encryptStringAsync(JSON.stringify({ host, at: Date.now(), cookies }));
+  if (stale()) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, safeStorage.encryptString(JSON.stringify({ host, at: Date.now(), cookies })), { mode: 0o600 });
+  fs.writeFileSync(`${file}.tmp`, locked, { mode: 0o600 });
   fs.renameSync(`${file}.tmp`, file);
 }
 const forget = (file) => fs.rmSync(file, { force: true });
 
 async function restore(ses, file, host) {
-  for (const c of read(file, host)) {
+  for (const c of await read(file, host)) {
     const domain = c.domain.replace(/^\./, '');
     await ses.cookies.set({
       url: `http${c.secure ? 's' : ''}://${domain}${c.path || '/'}`,
@@ -49,14 +53,18 @@ async function restore(ses, file, host) {
 /** 로그인 쿠키가 바뀔 때마다 저장한다. host()는 지금 설정된 다우오피스 주소다. */
 function watch(ses, file, host) {
   let timer = 0;
+  let turn = 0;
   ses.cookies.on('changed', (_, cookie) => {
     if (!cookie.session || !host() || !goesTo(host(), cookie)) return;
+    const my = ++turn;
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const to = host();
-      const list = (await ses.cookies.get({})).filter((c) => c.session && goesTo(to, c));
-      if (list.length) write(file, to, list);
-      else forget(file);
+      try {
+        const list = (await ses.cookies.get({})).filter((c) => c.session && goesTo(to, c));
+        if (list.length) await write(file, to, list, () => my !== turn);
+        else forget(file);
+      } catch { /* 저장을 못 하면 다음에 켤 때 다시 로그인하면 된다 */ }
     }, WAIT);
   });
 }
