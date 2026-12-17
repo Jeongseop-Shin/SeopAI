@@ -177,7 +177,9 @@ const scene = (() => {
     }
 
     // 길 위의 시간표
-    art.append(rect(0, GROUND, w, H - GROUND, night ? '#0f1129' : '#1c2046'));
+    const street = night ? '#0f1129' : '#1c2046';
+    art.append(rect(0, GROUND, w, H - GROUND, street));
+    document.documentElement.style.setProperty('--street', street); // 바로 아래 마감 줄이 길과 이어져 보이게
     const from = toMin(S.settings.workStart);
     const to = toMin(S.settings.workEnd);
     const every = (to - from) / 60 > 12 ? 120 : 60;

@@ -10,6 +10,7 @@ function paintLists() {
 /** 바뀐 값으로 전체를 다시 그린다. 고치는 중이면 입력하던 내용을 지키려고 목록은 건너뛴다. */
 function paint() {
   if (!editing) paintLists();
+  paintDue();
   paintFollowed();
   paintSlips();
   scene.update();

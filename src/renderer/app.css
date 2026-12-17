@@ -23,6 +23,7 @@
   --go-ink: #ffffff;
   --go-over: #333a78;
   --rail: #171a38;
+  --board: #14173a;
   --focus: #2257cf;
   color-scheme: light;
 }
@@ -44,6 +45,7 @@
   --go-ink: #1c2046;
   --go-over: #ffd970;
   --rail: #0d0f26;
+  --board: #0b0d22;
   --focus: #8fb0ff;
   color-scheme: dark;
 }
@@ -150,6 +152,48 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .cloud.slow { animation: drift 90s ease-in-out infinite alternate; }
 .cloud.slower { animation: drift 140s ease-in-out infinite alternate-reverse; }
 @keyframes drift { from { transform: translateX(-30px); } to { transform: translateX(46px); } }
+
+/* ------------------------------------------------------------ 마감 */
+.due-line, .board { --week: #ffc93c; --near: #ff4d5a; --over: #ee0015; color: #fff; }
+.due.due-week b, .board .due-week b { color: var(--week); }
+.due.due-near b, .board .due-near b, .board .top b.due-near { color: var(--near); }
+.board .top b.due-week { color: var(--week); }
+/* 도시 그림의 길과 이어져 보이게 색을 scene.js가 맞춰 준다. */
+.due-line { flex: none; display: flex; align-items: center; gap: 12px; height: 76px; padding: 0 22px 8px 34px; background: var(--street, #1c2046); }
+.due-line h2 { flex: none; width: 58px; font-size: 14px; font-weight: 700; color: #b9c0ee; }
+.due-line i, .board i { font-style: normal; color: #fff; }
+#due-line-items { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.due { min-width: 0; max-width: 190px; padding: 6px 9px 7px; border-radius: 9px; text-align: left; }
+.due:hover { background: rgba(255, 255, 255, .1); }
+.due b { display: block; font-size: 18px; line-height: 1.3; font-weight: 850; letter-spacing: -.02em; white-space: nowrap; }
+.due span { display: block; font-size: 13px; line-height: 1.45; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.due.due-over { background: var(--over); }
+.due.due-over:hover { background: #ff1429; }
+.due.due-over b { font-size: 16px; line-height: 23px; }
+.due.due-rest { color: #b9c0ee; }
+.due-line button:focus-visible, .board button:focus-visible { outline-color: #fff; outline-offset: -2px; }
+
+.board { grid-row: 2; margin: 4px 14px 0; border-radius: 12px; background: var(--board); overflow: hidden; }
+.board .top { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 40px 0 14px; border-radius: 0; text-align: left; position: relative; }
+.board .top::after { content: ''; position: absolute; right: 17px; top: 14px; width: 8px; height: 8px; border: solid #b9c0ee; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.board.open .top::after { top: 18px; transform: rotate(225deg); }
+.board .top:hover { background: rgba(255, 255, 255, .08); }
+.board .top b { flex: none; font-weight: 850; }
+.board .top b.due-over { padding: 1px 8px; border-radius: 6px; background: var(--over); }
+.board .top i { font-weight: 700; color: #b9c0ee; }
+.board .top span { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board .top small { flex: none; margin-left: auto; color: #b9c0ee; }
+.board ul { max-height: calc(46vh - 44px); overflow-y: auto; }
+.board li { display: flex; align-items: center; gap: 4px; padding-left: 14px; border-top: 1px solid #2c3168; }
+.board li input { accent-color: var(--lamp); }
+.board li button { flex: 1; min-width: 0; min-height: 38px; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 14px 4px 8px; border-radius: 0; text-align: left; }
+.board li button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.board li b { font-weight: 850; letter-spacing: -.02em; }
+.board li span { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board li small { color: #b9c0ee; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.board li.due-over { background: var(--over); border-color: #ff6a76; }
+.board li.due-over span, .board li.due-over small { color: #fff; font-weight: 800; }
+.board li.due-over b { font-size: 18px; text-align: center; }
 
 /* ------------------------------------------------------------ 한 주 */
 .week { display: flex; align-items: center; gap: 4px; padding: 16px 12px 8px; }
@@ -273,10 +317,10 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .toast button[hidden] + *, .toast:has(button[hidden]) { padding-right: 18px; }
 
 /* ------------------------------------------------------------ 비서 */
-.chat { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; min-width: 0; background: var(--paper); border-left: 1px solid var(--line); }
+.chat { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100vh; min-width: 0; background: var(--paper); border-left: 1px solid var(--line); }
 .chat > header { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 11px 150px 8px 20px; -webkit-app-region: drag; }
 .status { min-width: 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.log { overflow-y: auto; padding: 14px 20px; display: flex; flex-direction: column; gap: 14px; }
+.log { grid-row: 3; overflow-y: auto; padding: 14px 20px; display: flex; flex-direction: column; gap: 14px; }
 .hello { margin-top: auto; display: grid; justify-items: start; gap: 8px; }
 .hello p { font-size: 21px; font-weight: 800; line-height: 1.4; letter-spacing: -.015em; margin-bottom: 8px; }
 .hello button { background: var(--soft); border-radius: 14px 14px 14px 4px; padding: 9px 14px; text-align: left; font-weight: 600; }
@@ -287,7 +331,7 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .reply button { display: block; margin: 4px 0 0 -12px; }
 .waiting { color: var(--ink-2); }
 
-.composer { padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.composer { grid-row: 4; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
 .modes { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 11px; background: var(--soft); }
 .modes label { position: relative; cursor: pointer; text-align: center; }
 .modes input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }

@@ -1,7 +1,10 @@
 'use strict';
 /* 오른쪽 비서 패널. */
 function say(...nodes) {
-  $('hello').hidden = true;
+  if (!$('hello').hidden) {
+    $('hello').hidden = true;
+    paintDue(); // 대화를 시작하면 마감 목록을 한 줄로 접는다
+  }
   $('log').append(...nodes);
   $('log').scrollTop = $('log').scrollHeight;
 }
