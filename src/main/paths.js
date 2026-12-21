@@ -22,4 +22,5 @@ module.exports = {
   loginFile: () => path.join(home(), 'daou-login.bin'),
   msLoginFile: () => path.join(home(), 'ms-login.bin'),
   msFile: () => path.join(home(), 'ms.json'),
+  inboxFile: () => path.join(home(), 'inbox.json'),
 };

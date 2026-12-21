@@ -27,7 +27,7 @@ function writeJson(file, data) {
 const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
-  remind: 10, msTenant: '', msClient: '',
+  remind: 10, msTenant: '', msClient: '', msWatch: true,
 };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -73,6 +73,7 @@ const settings = {
     if ('openAtLogin' in patch) next.openAtLogin = Boolean(patch.openAtLogin);
     if ('msTenant' in patch) next.msTenant = cleanId(patch.msTenant, '디렉터리(테넌트) ID', true);
     if ('msClient' in patch) next.msClient = cleanId(patch.msClient, '애플리케이션(클라이언트) ID');
+    if ('msWatch' in patch) next.msWatch = Boolean(patch.msWatch);
     if ('remind' in patch) next.remind = [0, 5, 10, 15, 30].includes(Number(patch.remind)) ? Number(patch.remind) : DEFAULTS.remind;
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     // auto: 도장을 찍으면 결재요청까지, me: 결재요청은 사람이
@@ -171,14 +172,37 @@ const outside = {
   forget: () => fs.rmSync(paths.outsideFile(), { force: true }),
 };
 
-/** Teams와 메일을 어디까지 읽었는지. 다음에는 그 뒤로 온 것만 읽는다. */
+/** Teams와 메일을 어디까지 읽었는지. 채팅마다 마지막으로 읽은 시각과 읽은 메일 번호. */
 const msSeen = {
-  get: () => readJson(paths.msFile(), {}),
-  save(until, who) {
-    if (Number.isNaN(Date.parse(until))) throw new Error('시각이 이상해요.');
-    writeJson(paths.msFile(), { who, chats: until, mail: until });
+  get: () => {
+    const s = readJson(paths.msFile(), {});
+    return { who: s.who || '', floor: s.floor || '', chats: s.chats && typeof s.chats === 'object' ? s.chats : {}, mail: s.mail || '', mailIds: Array.isArray(s.mailIds) ? s.mailIds : [] };
   },
+  save: (state) => writeJson(paths.msFile(), state),
   forget: () => fs.rmSync(paths.msFile(), { force: true }),
+};
+
+/**
+ * 받은함: 자동으로 읽어 정리한 Teams와 메일. 새것이 앞에 온다.
+ * status: new(아직 안 봄), done(다 봤음). replied: 답장을 보냈는지
+ */
+const inbox = {
+  list: () => readJson(paths.inboxFile(), []),
+  get: (id) => inbox.list().find((i) => i.id === id) || null,
+  put(item) {
+    const rest = inbox.list().filter((i) => i.id !== item.id);
+    // 처리한 것은 오래된 것부터 버린다. 안 본 것은 남긴다.
+    const next = [item, ...rest].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const keep = next.filter((i, n) => i.status === 'new' || n < 150);
+    writeJson(paths.inboxFile(), keep.slice(0, 300));
+    return keep;
+  },
+  patch(id, more) {
+    const next = inbox.list().map((i) => (i.id === id ? { ...i, ...more } : i));
+    writeJson(paths.inboxFile(), next);
+    return next;
+  },
+  forget: () => fs.rmSync(paths.inboxFile(), { force: true }),
 };
 
 /** 이미 알린 것. 다시 시작해도 같은 알림이 두 번 가지 않게 파일에 둔다. */
@@ -187,4 +211,4 @@ const told = {
   save: (keys) => writeJson(paths.toldFile(), keys),
 };
 
-module.exports = { settings, todos, slips, outside, told, msSeen, validDate, validTime };
+module.exports = { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime };

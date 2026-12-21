@@ -519,3 +519,37 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
   .scene-text p { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+/* 받은함 */
+.rail .badge { display: inline-block; min-width: 18px; margin-left: 3px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11.5px; font-style: normal; font-weight: 800; line-height: 18px; vertical-align: 1px; }
+.watching { margin: -8px 32px 16px; font-size: 13.5px; color: var(--ink-2); }
+#inbox, #inbox-done { display: grid; gap: 12px; padding: 0 32px 24px; max-width: 860px; }
+.inbox-old { padding: 0 0 40px; }
+.inbox-old summary { margin: 0 32px 12px; cursor: pointer; color: var(--ink-2); font-weight: 650; }
+.mailcard { --c: var(--teams); --c-soft: var(--teams-soft); padding: 16px 20px 12px; border-radius: 14px; background: var(--paper); border: 1.5px solid var(--line); transition: box-shadow .3s; }
+.mailcard.mail { --c: var(--room); --c-soft: var(--room-soft); }
+.mailcard.new { border-color: var(--c); }
+.mailcard.done { opacity: .78; }
+.mailcard.flash { box-shadow: 0 0 0 4px var(--c-soft); }
+.mailcard header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.mailcard .from { padding: 1px 8px; border-radius: 5px; font-size: 12.5px; font-weight: 750; background: var(--c-soft); color: var(--c); }
+.mailcard header b { font-size: 16px; font-weight: 800; }
+.mailcard header .dim { font-size: 13px; color: var(--ink-2); }
+.mailcard .replied { margin-left: auto; font-size: 13px; font-weight: 750; color: var(--leave); }
+.mailcard .subject { margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+.mailcard h3 { margin-top: 6px; font-size: 19px; font-weight: 820; line-height: 1.4; letter-spacing: -.01em; }
+.mailcard .reading { margin-top: 4px; font-size: 14px; color: var(--c); font-weight: 650; }
+.orig-wrap { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--soft); }
+.orig { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.orig.open { display: block; }
+.orig-wrap .plain { padding: 2px 0; font-size: 13px; }
+.mailcard .part { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.mailcard h4 { font-size: 13px; font-weight: 750; color: var(--c); margin-bottom: 4px; }
+.mailcard .part label { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; cursor: pointer; font-weight: 600; }
+.mailcard .part label input { margin-top: 3px; }
+.mailcard .part small { display: block; font-weight: 500; color: var(--ink-2); }
+.mailcard .part .go { margin-top: 8px; }
+.mailcard blockquote { margin: 0; white-space: pre-wrap; padding: 8px 12px; border-radius: 10px; background: var(--c-soft); font-weight: 600; line-height: 1.55; }
+.mailcard > .plain { margin-top: 10px; }
+.mailcard footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+.mailcard footer .error { margin-right: auto; }

@@ -38,8 +38,9 @@ npm start
 | 할 일 추가, 수정, 삭제 | 바로 사용. "내일 오후 3시 치과"처럼 쓰면 날짜와 시간을 알아서 나눠요 |
 | 회의실 예약 | 빈 회의실 찾기, 예약, 취소까지 실제로 동작. 연습 모드에서는 가짜 회의실로 |
 | 휴가 신청 | 도장을 찍으면 상신, 결재선, 결재요청까지 자동. 병가처럼 양식이 따로 있는 휴가는 전자결재를 열어 줘요 |
-| Teams 1:1 채팅, 받은 메일 읽기 | **Teams·메일 확인**을 누르면 지난번 뒤로 온 것에서 할 일을 뽑아요. 그룹 채팅과 채널은 읽지 않아요 |
-| Teams 1:1 채팅 보내기 | "김하나한테 팀즈로 '…' 보내줘". 나와 1:1 채팅이 있는 사람에게만, 도장을 찍어야 나가요 |
+| Teams 1:1 채팅, 받은 메일 자동 정리 | 쓰는 중이면 10초마다, 자리를 비우면 1분마다 새 글을 확인해요. 로컬 모델이 요약, 할 일, 회의 요청, 답장 초안을 만들어 **받은함**에 넣고 Windows 알림을 띄워요. 그룹 채팅과 채널은 읽지 않아요 |
+| Teams 1:1 채팅 보내기 | 받은함 카드의 **답장하기**, 또는 "김하나한테 팀즈로 '…' 보내줘". 나와 1:1 채팅이 있는 사람에게만, 도장을 찍어야 나가요 |
+| 받은 메시지로 회의실 잡기 | 받은함 카드의 **회의실 잡기**가 날짜와 시간을 채운 신청서를 열어요. 예약은 도장을 찍어야 돼요 |
 | 메일 보내기 | 아직 없음 (Mail.Send 권한을 받지 않았어요) |
 
 처음에는 **연습 모드**로 켜져요. 설정에서 다우오피스 주소를 넣고 끄면 실제 다우오피스를 열어요.
@@ -111,9 +112,10 @@ src/main/daou/          live.js 다우오피스 연결, page.js와 leavepage.js 
                         keep.js 로그인 유지, practice.js 연습용
 src/main/main.js        창, 트레이, 승인 처리
 src/main/update.js      새 버전 확인하고 받기
-src/main/ms/            login.js Microsoft 로그인, graph.js Teams와 메일 읽고 보내기, read.js 할 일 뽑기 전에 글로 바꾸기
+src/main/ms/            login.js Microsoft 로그인, graph.js Teams와 메일 읽고 보내기, read.js 할 일 뽑기 전에 글로 바꾸기,
+                        watch.js 새 메시지 지켜보기
 src/main/remind.js      미리 알릴 회의와 할 일 고르기
-src/renderer/js/        scene.js 풍경, todos.js 할 일, calendar.js 달력, due.js 마감 전광판, slips.js 신청서, chat.js 비서
+src/renderer/js/        scene.js 풍경, todos.js 할 일, calendar.js 달력, due.js 마감 전광판, slips.js 신청서, inbox.js 받은함, chat.js 비서
 ```
 
 ## exe로 나눠 주기

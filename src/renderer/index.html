@@ -13,6 +13,7 @@
     <button type="button" data-page="home" aria-current="page">오늘</button>
     <button type="button" data-page="calendar">달력</button>
     <button type="button" data-page="slips">신청함</button>
+    <button type="button" data-page="inbox">받은함<i class="badge" id="inbox-badge" hidden></i></button>
     <span class="grow"></span>
     <button type="button" class="fresh" id="update" hidden>새 버전<small>다시 시작</small></button>
     <button type="button" data-page="settings">설정</button>
@@ -92,6 +93,20 @@
       <div id="slips"></div>
     </section>
 
+    <section class="page inbox" id="page-inbox" hidden>
+      <header class="page-head">
+        <h1>받은함</h1>
+        <button type="button" class="plain" id="inbox-check">지금 확인</button>
+      </header>
+      <p class="lead">Teams 1:1 채팅과 메일을 알아서 읽고 정리해요. 답장과 회의실 예약은 도장을 찍어야 나가요.</p>
+      <p class="watching" id="inbox-state" role="status"></p>
+      <div id="inbox"></div>
+      <details class="inbox-old" id="inbox-old" hidden>
+        <summary>다 본 것 <span id="inbox-old-count"></span></summary>
+        <div id="inbox-done"></div>
+      </details>
+    </section>
+
     <section class="page settings" id="page-settings" hidden>
       <header class="page-head"><h1>설정</h1></header>
       <form id="settings-form">
@@ -166,6 +181,10 @@
           <label>애플리케이션(클라이언트) ID
             <input type="text" id="set-ms-client" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000">
             <small>Entra 앱 등록의 개요 화면에 있는 두 값이에요. 클라이언트 암호는 필요 없어요.</small>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="set-ms-watch">
+            <span>새 메시지 자동으로 확인<small>쓰는 중이면 10초마다, 자리를 비우면 1분마다 확인해서 받은함에 정리하고 알려 줘요.</small></span>
           </label>
           <div class="daou-links">
             <button type="button" class="plain" id="ms-login">로그인</button>
@@ -245,6 +264,7 @@
   <script src="js/calendar.js"></script>
   <script src="js/due.js"></script>
   <script src="js/slips.js"></script>
+  <script src="js/inbox.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/app.js"></script>
 </body>

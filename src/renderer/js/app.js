@@ -13,6 +13,7 @@ function paint() {
   paintDue();
   paintFollowed();
   paintSlips();
+  paintInbox();
   scene.update();
 }
 
@@ -97,6 +98,7 @@ async function fillSettings() {
   $('set-remind').value = String(settings.remind);
   $('set-ms-tenant').value = settings.msTenant;
   $('set-ms-client').value = settings.msClient;
+  $('set-ms-watch').checked = settings.msWatch;
   paintMs();
   $('remind-help').textContent = '';
   $('seal-preview').textContent = sealText(settings.seal);
@@ -168,7 +170,7 @@ $('settings-form').addEventListener('submit', async (event) => {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
     practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
-    msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value,
+    msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value, msWatch: $('set-ms-watch').checked,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {
@@ -225,6 +227,13 @@ seop.onFollowed(({ slips, outside, daou, changed }) => {
   if (changed) paint();
   else paintFollowed();
 });
+seop.onInbox(({ what, watch, items }) => {
+  S.ms.watch = watch;
+  if (items) S.inbox = items;
+  if (what === 'items') paintInbox();
+  else if (pageNow() === 'inbox') $('inbox-state').textContent = watchText();
+});
+seop.onOpenInbox((id) => showInboxItem(id));
 seop.onSlipsChanged(() => { document.dispatchEvent(new Event('leave-sent')); refresh(); });
 seop.onFocusInput(() => {
   tellLater?.();

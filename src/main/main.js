@@ -2,23 +2,23 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
-  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage,
+  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage, powerMonitor,
 } = require('electron');
 
 const paths = require('./paths');
 const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
-const { settings, todos, slips, outside, told, msSeen, validDate, validTime } = require('./store');
+const { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
-const { readCommand, readMessage, readTodo } = require('./interpret');
+const { readCommand, readMessage, readTodo, readIncoming } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
 const update = require('./update');
 const { createLogin } = require('./ms/login');
 const { createGraph } = require('./ms/graph');
-const read = require('./ms/read');
+const { createWatch } = require('./ms/watch');
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
@@ -99,9 +99,11 @@ app.whenReady().then(async () => {
   tray.on('click', toggle);
   globalShortcut.register(HOTKEY, toggle);
   if (settings.get().openAtLogin) startWithPc(true); // 폴더를 옮겼어도 맞는 곳을 가리키게 한다
-  win.webContents.once('did-finish-load', async () => { await lookForUpdate({ starting: true }); followDaou(); });
+  win.webContents.once('did-finish-load', async () => { await lookForUpdate({ starting: true }); followDaou(); syncWatch(); });
+  // 자리로 돌아오면 1분을 기다리지 않고 바로 확인한다
+  for (const e of ['unlock-screen', 'resume', 'user-did-become-active']) powerMonitor.on(e, () => watch.wake());
   setInterval(lookForUpdate, 10 * 60 * 1000);
-  win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); });
+  win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); watch.wake(); });
   setInterval(remindSoon, 15 * 1000);
   // 로그인이 풀렸으면 자주 물어봐야 소용없다
   setInterval(() => { if (Date.now() - daou.tried >= (daou.login ? 30 : 5) * 60 * 1000) followDaou(); }, 60 * 1000);
@@ -151,7 +153,7 @@ function signIn() {
 
 const showing = new Set(); // 참조를 놓으면 알림을 눌러도 반응하지 않는다
 /** Windows 알림을 띄운다. 닫을 때까지 남아 있는다. @returns 'shown' | 'balloon' | 'off' */
-function notify({ title, body }) {
+function notify({ title, body, open }) {
   // 알림을 못 띄우면 트레이 풍선으로라도 알린다
   const balloon = () => {
     if (process.platform !== 'win32') return 'off';
@@ -162,7 +164,10 @@ function notify({ title, body }) {
   return new Promise((done) => {
     const note = new Notification({ title, body, icon: ICON, timeoutType: 'never' });
     showing.add(note);
-    note.on('click', show);
+    note.on('click', () => {
+      show();
+      if (open) win.webContents.send('open-inbox', open === 'inbox' ? '' : open);
+    });
     note.on('close', () => showing.delete(note));
     note.on('show', () => done('shown'));
     note.on('failed', () => { showing.delete(note); done(balloon()); });
@@ -233,7 +238,7 @@ const daouState = () => ({ slips: slips.list(), outside: fetched(), daou });
 let found = null; // 아직 바꾸지 않은 새 버전
 let lookedAt = 0;
 /** 지금 다시 시작해도 잃을 것이 없는지 */
-const nothingToLose = async () => !pending.size && !following && !live.isBusy() && BrowserWindow.getAllWindows().length === 1
+const nothingToLose = async () => !pending.size && !following && !live.isBusy() && watch.idle() && BrowserWindow.getAllWindows().length === 1
   && win.webContents.executeJavaScript('isIdle()').catch(() => false);
 
 /** 새 버전을 찾아본다. 켜자마자거나 창을 숨겨 둔 동안에는 알아서 바꾸고, 쓰는 중이면 버튼만 보여 준다. */
@@ -293,8 +298,12 @@ async function msSignIn() {
   await msLogin.signIn(cfg);
   const me = await graph.me();
   await msLogin.remember(cfg, me);
-  if (msSeen.get().who !== me.id) msSeen.forget(); // 다른 사람으로 바꿔 들어왔으면 처음부터 읽는다
+  if (msSeen.get().who !== me.id) { // 다른 사람으로 바꿔 들어왔으면 처음부터 읽는다
+    msSeen.forget();
+    inbox.forget();
+  }
   show();
+  await syncWatch();
   return me;
 }
 
@@ -310,56 +319,41 @@ async function msPeople(fresh = false) {
   return list;
 }
 
-const CHATS_MAX = 15;
-const MAIL_MAX = 25;
-/**
- * 지난번에 읽은 뒤로 온 1:1 채팅과 받은 메일을 가져온다. 처음이면 하루치, 오래 안 읽었어도 사흘치까지만.
- * 할 일 뽑기는 화면에서 한 건씩 "메시지 정리"로 돌린다. 다 끝나면 msDone으로 읽은 곳을 옮긴다.
- */
-async function msFetch() {
-  const me = await msMe();
-  const now = Date.now();
-  const seen = msSeen.get().who === me.id ? msSeen.get() : {};
-  const since = (iso) => new Date(Math.max(Date.parse(iso) || now - 24 * 3600e3, now - 3 * 24 * 3600e3)).toISOString();
-  const chatSince = since(seen.chats);
-  const mailSince = since(seen.mail);
-  const sources = [];
-  const notes = [];
-
-  try {
-    const names = new Map((await msPeople(true)).map((p) => [p.chatId, p]));
-    const recent = await graph.recent();
-    let ids = recent
-      ? recent.filter((c) => c.chatType === 'oneOnOne' && c.last && Date.parse(c.last) > Date.parse(chatSince)).map((c) => c.id)
-      : [...names.keys()];
-    if (ids.length > CHATS_MAX) notes.push(`1:1 채팅이 많아서 최근 ${CHATS_MAX}곳만 읽었어요.`);
-    ids = ids.slice(0, CHATS_MAX);
-    for (const id of ids) {
-      const found = read.chatSource(await graph.messages(id, chatSince), me, chatSince, names.get(id));
-      if (found) sources.push({ ...found, chatId: id });
-    }
-  } catch (err) {
-    if (err.login) throw err;
-    notes.push(`Teams를 읽지 못했어요. ${err.message}`);
-  }
-  try {
-    const mails = await graph.mails(mailSince);
-    if (mails.length >= 50) notes.push('메일이 많아서 최근 50통만 읽었어요.');
-    let count = 0;
-    for (const m of mails) {
-      const found = read.mailSource(m, me);
-      if (found && count < MAIL_MAX) { sources.push(found); count += 1; }
-    }
-    if (count >= MAIL_MAX) notes.push(`메일은 최근 ${MAIL_MAX}통만 정리해요.`);
-  } catch (err) {
-    if (err.login) throw err;
-    notes.push(`메일을 읽지 못했어요. ${err.message}`);
-  }
-  return { sources, notes, since: Math.min(Date.parse(chatSince), Date.parse(mailSince)), until: new Date(now).toISOString(), who: me.id };
+/** 새 Teams 1:1 채팅과 메일을 지켜보다가 로컬 모델로 정리해 받은함에 넣는다. */
+const watch = createWatch({
+  graph,
+  me: msMe,
+  seen: msSeen,
+  inbox,
+  analyze: async (src) => readIncoming(src.text, { base: src.date, ask: await asker(), who: src.who }),
+  tell: (what) => {
+    if (what.problem) return notify({ title: 'Microsoft 로그인이 풀렸어요', body: '설정 > Microsoft 365에서 다시 로그인해 주세요.', open: 'inbox' });
+    if (what.many) return notify({ title: `받은 메시지 ${what.many}건을 정리했어요`, body: '받은함에서 확인해 주세요.', open: 'inbox' });
+    const extras = [what.meeting && '회의 요청', what.reply && '답장 초안 있음', what.todos.length && `할 일 ${what.todos.length}개`].filter(Boolean);
+    return notify({
+      title: `${what.who} · ${what.kind === 'teams' ? 'Teams' : '메일'}`,
+      body: [what.summary, extras.join(', ')].filter(Boolean).join('\n'),
+      open: what.id,
+    });
+  },
+  changed: (what) => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.send('inbox-changed', { what, watch: watch.state(), items: what === 'items' ? inbox.list() : null });
+  },
+  busy: () => {
+    try { return powerMonitor.getSystemIdleState(120); } catch { return 'active'; }
+  },
+  newId: () => randomUUID(),
+});
+/** 설정과 로그인 상태에 맞춰 지켜보기를 켜거나 끈다. */
+async function syncWatch() {
+  const { ready, account } = await msState();
+  if (ready && account && settings.get().msWatch) watch.start();
+  else watch.stop();
 }
 
 /** Teams 1:1 채팅 보내기. 도장을 찍은 뒤에만 부른다. */
-async function sendTeams(id, fields) {
+async function sendTeams(id, fields, from) {
   const text = String(fields.text || '').trim();
   if (!text) throw new Error('보낼 내용을 적어 주세요.');
   if (text.length > 4000) throw new Error('한 번에 4000자까지 보낼 수 있어요.');
@@ -375,6 +369,10 @@ async function sendTeams(id, fields) {
   }
   pending.delete(id); // 보낸 뒤에는 다시 누를 수 없게 해서 두 번 가는 일을 막는다
   slips.add({ type: 'teams', fields: { to: who.name, text, chatId: who.chatId }, status: 'posted' });
+  if (from && inbox.get(from)) {
+    inbox.patch(from, { replied: true });
+    win.webContents.send('inbox-changed', { what: 'items', watch: watch.state(), items: inbox.list() });
+  }
   return { text: `${who.name}님에게 Teams로 보냈어요.` };
 }
 
@@ -426,9 +424,9 @@ async function ask(text) {
   return { kind: 'slip', slip: openSlip(read.intent, read.fields, read.notes) };
 }
 
-function openSlip(type, fields, notes = []) {
+function openSlip(type, fields, notes = [], from = '') {
   const id = randomUUID();
-  pending.set(id, { type });
+  pending.set(id, { type, inbox: from }); // 받은함에서 연 신청서면 어느 카드인지 기억한다
   const { practice: fake, leaveSubmit } = settings.get();
   // 연습 모드는 다우오피스만 흉내 낸다. Teams는 언제나 실제로 보낸다.
   return { id, type, fields, notes, practice: type !== 'teams' && fake, auto: leaveSubmit === 'auto' };
@@ -590,7 +588,7 @@ async function approve(id, fields) {
   if (!job) throw new Error('이미 처리한 신청이에요.');
   const cfg = settings.get();
 
-  if (job.type === 'teams') return sendTeams(id, fields);
+  if (job.type === 'teams') return sendTeams(id, fields, job.inbox);
   if (job.type === 'room') {
     const f = checkRoom(fields);
     const line = `${when.formatDate(f.date)} ${f.start}~${f.end}`;
@@ -629,7 +627,8 @@ async function approve(id, fields) {
 // 화면에서 부를 수 있는 일은 아래가 전부다.
 const api = {
   state: async () => ({
-    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(), ms: await msState(), ...daouState(),
+    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(),
+    ms: { ...await msState(), watch: watch.state() }, inbox: inbox.list(), ...daouState(),
   }),
   ask: (text) => ask(String(text).slice(0, 2000)),
   digest: async (text, received) => readMessage(String(text).slice(0, 20000), {
@@ -672,10 +671,8 @@ const api = {
     const next = settings.save(patch || {});
     if (next.openAtLogin !== was.openAtLogin) startWithPc(next.openAtLogin);
     if (next.practice !== was.practice || next.daouUrl !== was.daouUrl) followDaou();
-    if (next.msTenant !== was.msTenant || next.msClient !== was.msClient) {
-      people = { at: 0, list: [] };
-      msSeen.forget();
-    }
+    if (next.msTenant !== was.msTenant || next.msClient !== was.msClient) people = { at: 0, list: [] };
+    if (next.msTenant !== was.msTenant || next.msClient !== was.msClient || next.msWatch !== was.msWatch) syncWatch();
     return next;
   },
   testReminder: () => notify({ title: '10분 뒤: 알림 시험', body: '이렇게 알려 드려요. 누르면 SeopAI가 열려요.' }),
@@ -696,18 +693,46 @@ const api = {
   msCancel: () => { msLogin.cancel(); },
   msLogout: async () => {
     msLogin.cancel();
+    watch.stop();
     await msLogin.logout();
-    msSeen.forget();
     people = { at: 0, list: [] };
   },
   msPeople: () => msPeople(),
-  msFetch: () => msFetch(),
-  /** 할 일 뽑기를 다 돌렸으면 거기까지 읽은 것으로 둔다. */
-  msDone: async (until, who) => {
-    if (who !== (await msMe()).id) return;
-    if (Date.parse(until) > Date.now() + 60 * 1000) throw new Error('시각이 이상해요.');
-    msSeen.save(new Date(Date.parse(until)).toISOString(), who);
+  /** 지금 바로 새 메시지를 확인한다. */
+  msCheckNow: async () => {
+    if (!(await msState()).account) throw Object.assign(new Error('Teams와 메일을 읽으려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.'), { login: true });
+    await watch.now();
+    return watch.state();
   },
+  /** 다 봤어요 / 다시 안 본 것으로 */
+  inboxDone: (id, done) => inbox.patch(String(id), { status: done ? 'done' : 'new' }),
+  /** 카드에서 찾은 할 일을 넣는다. 화면이 고른 것만. */
+  inboxTodos: (id, picks) => {
+    const item = inbox.get(String(id));
+    if (!item) throw new Error('없는 메시지예요.');
+    const chosen = (Array.isArray(picks) ? picks : []).map(Number).filter((n) => item.todos[n]).map((n) => item.todos[n]);
+    const list = todos.add(chosen.map((t) => ({ ...t, task: `${t.task} (${item.who})`.slice(0, 200) })));
+    inbox.patch(item.id, { added: [...new Set([...(item.added || []), ...chosen.map((t) => t.task)])] });
+    return { todos: list, inbox: inbox.list() };
+  },
+  /** 카드에서 답장이나 회의실 신청서를 연다. 도장은 신청서에서 찍는다. */
+  inboxSlip: (id, what) => {
+    const item = inbox.get(String(id));
+    if (!item) throw new Error('없는 메시지예요.');
+    if (what === 'reply') {
+      if (item.kind !== 'teams') throw new Error('메일 답장은 아직 보낼 수 없어요. 초안을 복사해서 Outlook에서 보내 주세요.');
+      return openSlip('teams', { to: item.who, chatId: item.chatId, text: item.reply }, ['받은 메시지를 읽고 쓴 초안이에요. 보내기 전에 꼭 읽어 보세요.'], item.id);
+    }
+    if (what === 'room') {
+      const m = item.meeting || {};
+      const notes = ['받은 메시지에서 찾은 날짜와 시간이에요. 맞는지 확인하세요.'];
+      if (!m.date) notes.push('날짜를 못 찾았어요. 직접 적어 주세요.');
+      if (!m.start) notes.push('시간을 못 찾았어요. 직접 적어 주세요.');
+      return openSlip('room', { date: m.date || '', start: m.start || '', end: m.end || '', people: '', title: `${item.who}님 미팅`.slice(0, 60), visit: '내부미팅' }, notes, item.id);
+    }
+    throw new Error('없는 신청서예요.');
+  },
+  copyText: (text) => { clipboard.writeText(String(text).slice(0, 10000)); },
   logoutDaou: async () => {
     await following;
     await live.logout(settings.get().daouUrl, paths.loginFile());

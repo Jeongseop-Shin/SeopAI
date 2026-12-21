@@ -35,7 +35,7 @@ function createGraph(getToken) {
         });
       } catch (err) {
         // 보내기는 실제로 나갔는지 모르니 따로 알린다.
-        throw Object.assign(new Error('Microsoft에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'), { unsure: method !== 'GET', cause: err });
+        throw Object.assign(new Error('Microsoft에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'), { offline: true, unsure: method !== 'GET', cause: err });
       }
       if (res.status === 401 && !fresh) {
         fresh = true;
@@ -82,21 +82,26 @@ function createGraph(getToken) {
         return { chatId: c.id, name: other.displayName || '이름 없음', email: (other.email || '').toLowerCase(), userId: other.userId || '' };
       }).filter((p) => p.userId);
     },
-    /** 마지막 메시지가 최근인 채팅부터. 이 정렬을 못 쓰는 경우를 위해 실패하면 null */
+    /**
+     * 채팅마다 마지막 메시지 시각. 최근 것부터. 메시지 내용은 읽지 않아서 자주 불러도 가볍다.
+     * 정렬해서 달라는 요청을 못 받아 주면 목록을 받아 직접 정렬한다.
+     */
     async recent() {
+      const shape = (c) => ({ id: c.id, chatType: c.chatType, last: c.lastMessagePreview?.createdDateTime || null });
       try {
-        const page = await call(`/me/chats?$expand=lastMessagePreview&$orderby=${q('lastMessagePreview/createdDateTime desc')}&$top=50`);
-        return (page.value || []).map((c) => ({ id: c.id, chatType: c.chatType, last: c.lastMessagePreview?.createdDateTime || null }));
+        const page = await call(`/chats?$expand=lastMessagePreview&$orderby=${q('lastMessagePreview/createdDateTime desc')}&$top=50`);
+        return (page.value || []).map(shape);
       } catch (err) {
-        if (err.login) throw err;
-        return null;
+        if (err.login || err.offline) throw err;
+        const all = await list('/me/chats?$expand=lastMessagePreview&$top=50', 200);
+        return all.map(shape).sort((a, b) => (Date.parse(b.last) || 0) - (Date.parse(a.last) || 0));
       }
     },
     /** since(ISO) 뒤로 바뀐 메시지 */
     messages: async (chatId, since) => list(`${chatPath(chatId)}/messages?$top=50&$orderby=${q('lastModifiedDateTime desc')}&$filter=${q(`lastModifiedDateTime gt ${since}`)}`, 150),
     /** 받은편지함에서 since(ISO) 뒤로 온 메일. 본문은 글자로, 답장에 딸린 옛 메일은 빼고(uniqueBody) 받는다. */
     mails: async (since) => list(
-      `/me/mailFolders/inbox/messages?$filter=${q(`receivedDateTime ge ${since}`)}&$orderby=${q('receivedDateTime desc')}&$top=25&$select=id,subject,from,receivedDateTime,uniqueBody,bodyPreview`,
+      `/me/mailFolders/inbox/messages?$filter=${q(`receivedDateTime ge ${since}`)}&$orderby=${q('receivedDateTime desc')}&$top=25&$select=id,subject,from,receivedDateTime,uniqueBody,bodyPreview,webLink`,
       50,
       { prefer: 'outlook.body-content-type="text"' },
     ),

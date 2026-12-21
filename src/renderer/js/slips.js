@@ -480,8 +480,8 @@ function teamsForm({ fields }) {
   const card = () => to.closest('.slip');
   seop.msPeople().then((people) => {
     const want = nameKey(fields.to);
-    const best = want && (people.find((p) => nameKey(p.name) === want)
-      || people.find((p) => nameKey(p.name).includes(want) || (nameKey(p.name).length > 1 && want.includes(nameKey(p.name)))));
+    const best = people.find((p) => fields.chatId && p.chatId === fields.chatId) || (want && (people.find((p) => nameKey(p.name) === want)
+      || people.find((p) => nameKey(p.name).includes(want) || (nameKey(p.name).length > 1 && want.includes(nameKey(p.name))))));
     to.replaceChildren(el('option', { value: '', textContent: people.length ? '받는 사람 고르기' : '1:1 채팅이 없어요' }),
       ...people.map((p) => el('option', { value: p.chatId, textContent: p.email ? `${p.name} (${p.email})` : p.name, selected: p === best })));
     if (want && !best) hint.textContent = `"${fields.to}"님과의 1:1 채팅을 못 찾았어요. 목록에서 골라 주세요.`;

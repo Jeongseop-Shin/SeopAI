@@ -33,10 +33,7 @@ const ENGINE_NOTE = {
 /** 첫 글자까지 오래 걸리면 모델을 불러오는 시간이고, 그 뒤가 길면 답을 쓰는 속도가 느린 것이다. */
 const timingText = (t) => (t ? ` ${t.total.toFixed(1)}초 걸렸어요 (첫 글자까지 ${t.first.toFixed(1)}초).` : '');
 
-/** 할 일이 어디서 왔는지. Teams·김하나, 메일·주간 회의 안내 */
-const sourceText = (from) => (from ? `${from.kind === 'teams' ? 'Teams' : '메일'} · ${from.kind === 'teams' ? from.who : from.title}` : '');
-
-function digestCard({ items, engine, timing, read }) {
+function digestCard({ items, engine, timing }) {
   const boxes = items.map((item) => el('input', { type: 'checkbox', checked: true, ariaLabel: item.task }));
   const add = el('button', { type: 'button', className: 'go', textContent: '할 일에 추가' });
   add.onclick = async () => {
@@ -50,66 +47,21 @@ function digestCard({ items, engine, timing, read }) {
   };
   return el('article', { className: 'found' },
     el('h3', { textContent: `할 일 ${items.length}개를 찾았어요` }),
-    read && el('p', { className: 'dim', textContent: read }),
     el('ul', {}, ...items.map((item, i) => el('li', {}, el('label', {}, boxes[i],
-      el('span', {}, item.task, el('small', { textContent: [whenText(item) || '날짜 없음', sourceText(item.from)].filter(Boolean).join(', ') })))))),
+      el('span', {}, item.task, el('small', { textContent: whenText(item) || '날짜 없음' })))))),
     el('p', { className: 'dim', textContent: ENGINE_NOTE[engine] + timingText(timing) }),
     add);
 }
 
-/** 언제부터 읽었는지. 오늘이면 시각만, 아니면 날짜도 */
-function sinceText(ms) {
-  const d = new Date(ms);
-  const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return ymd === S.today ? `오늘 ${hm}` : `${shortDate(ymd)} ${hm}`;
-}
-
-/**
- * 새로 온 Teams 1:1 채팅과 메일을 가져와서 한 건씩 메시지 정리를 돌린다.
- * 모델은 내 PC에서 돌고, 결과는 도장 없이 할 일 후보로만 보여 준다.
- */
-let checking = false;
+/** 받은함을 열고 바로 새 메시지를 확인한다. */
 async function msCheck(echo = true) {
   if (echo) say(mine('Teams·메일 확인'));
   if (!S.ms.account) {
     say(reply('Teams와 메일을 읽으려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.'), settingsButton());
     return;
   }
-  if (checking) {
-    say(reply('이미 읽고 있어요. 끝나면 알려 드릴게요.'));
-    return;
-  }
-  checking = true;
-  $('send').disabled = true;
-  const waiting = el('p', { className: 'reply waiting', textContent: 'Teams와 메일을 가져오고 있어요.' });
-  say(waiting);
-  try {
-    const got = await seop.msFetch();
-    const teams = got.sources.filter((s) => s.kind === 'teams').length;
-    const read = `${sinceText(got.since)}부터 Teams 1:1 채팅 ${teams}곳, 메일 ${got.sources.length - teams}통을 읽었어요.`;
-    const found = [];
-    const engines = new Set();
-    for (const [i, src] of got.sources.entries()) {
-      waiting.textContent = `${got.sources.length}건 중 ${i + 1}번째를 읽고 있어요. (${sourceText(src)})`;
-      const out = await seop.digest(src.text, src.date);
-      engines.add(out.engine);
-      for (const item of out.items) found.push({ ...item, task: `${item.task} (${src.who})`.slice(0, 200), from: src });
-    }
-    await seop.msDone(got.until, got.who);
-    waiting.remove();
-    const engine = engines.has('failed') ? 'failed' : engines.has('rule') ? 'rule' : 'model';
-    if (found.length) say(digestCard({ items: found, engine, read: [read, ...got.notes].join(' ') }));
-    else if (got.sources.length) say(reply(`${read} 할 일이나 날짜는 없었어요.${got.notes.length ? `\n${got.notes.join(' ')}` : ''}`));
-    else say(reply(`${sinceText(got.since)}부터 새로 온 1:1 채팅과 메일이 없어요.${got.notes.length ? `\n${got.notes.join(' ')}` : ''}`));
-  } catch (err) {
-    waiting.remove();
-    const node = reply(err.message);
-    if (/로그인/.test(err.message)) node.append(settingsButton());
-    say(node);
-  }
-  checking = false;
-  $('send').disabled = false;
+  openPage('inbox');
+  $('inbox-check').click();
 }
 
 /** 지금 앱이 다시 시작돼도 잃을 게 없는지. 쓰던 글이나 아직 안 옮긴 것이 있으면 false */
@@ -139,8 +91,13 @@ async function answer(text, digest) {
   const out = await seop.ask(text);
   if (out.kind === 'slip') return (out.slip.type === 'room' && await roomChoice(out.slip)) || slipCard(out.slip);
   if (out.kind === 'inbox') {
+    if (!S.ms.account) {
+      const node = reply('Teams와 메일을 읽으려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.');
+      node.append(settingsButton());
+      return node;
+    }
     setTimeout(() => msCheck(false), 0);
-    return reply('새로 온 Teams 1:1 채팅과 메일을 확인할게요.');
+    return reply('받은함에서 새 메시지를 확인할게요. 자동 확인이 켜져 있으면 따로 시키지 않아도 정리돼요.');
   }
   if (out.kind === 'todo') {
     S.todos = out.todos;
