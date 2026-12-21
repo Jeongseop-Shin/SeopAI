@@ -27,8 +27,16 @@ function writeJson(file, data) {
 const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
-  remind: 10,
+  remind: 10, msTenant: '', msClient: '',
 };
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Entra의 ID. 테넌트는 회사 도메인(예: company.com)으로 적어도 된다. */
+function cleanId(value, name, domain = false) {
+  const text = String(value || '').trim().toLowerCase();
+  if (!text || GUID.test(text) || (domain && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(text))) return text;
+  throw new Error(`${name}가 이상해요. Entra 앱 등록의 개요 화면에서 그대로 복사해 주세요.`);
+}
 
 function cleanUrl(value) {
   const text = String(value || '').trim();
@@ -63,6 +71,8 @@ const settings = {
     }
     if (!timeoff.fullDay(next)) throw new Error('점심을 빼면 일하는 시간이 없어요.');
     if ('openAtLogin' in patch) next.openAtLogin = Boolean(patch.openAtLogin);
+    if ('msTenant' in patch) next.msTenant = cleanId(patch.msTenant, '디렉터리(테넌트) ID', true);
+    if ('msClient' in patch) next.msClient = cleanId(patch.msClient, '애플리케이션(클라이언트) ID');
     if ('remind' in patch) next.remind = [0, 5, 10, 15, 30].includes(Number(patch.remind)) ? Number(patch.remind) : DEFAULTS.remind;
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     // auto: 도장을 찍으면 결재요청까지, me: 결재요청은 사람이
@@ -161,10 +171,20 @@ const outside = {
   forget: () => fs.rmSync(paths.outsideFile(), { force: true }),
 };
 
+/** Teams와 메일을 어디까지 읽었는지. 다음에는 그 뒤로 온 것만 읽는다. */
+const msSeen = {
+  get: () => readJson(paths.msFile(), {}),
+  save(until, who) {
+    if (Number.isNaN(Date.parse(until))) throw new Error('시각이 이상해요.');
+    writeJson(paths.msFile(), { who, chats: until, mail: until });
+  },
+  forget: () => fs.rmSync(paths.msFile(), { force: true }),
+};
+
 /** 이미 알린 것. 다시 시작해도 같은 알림이 두 번 가지 않게 파일에 둔다. */
 const told = {
   list: () => readJson(paths.toldFile(), []),
   save: (keys) => writeJson(paths.toldFile(), keys),
 };
 
-module.exports = { settings, todos, slips, outside, told, validDate, validTime };
+module.exports = { settings, todos, slips, outside, told, msSeen, validDate, validTime };

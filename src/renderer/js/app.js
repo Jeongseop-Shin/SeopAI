@@ -95,6 +95,9 @@ async function fillSettings() {
   $('set-seal').value = settings.seal;
   $('set-login').checked = settings.openAtLogin;
   $('set-remind').value = String(settings.remind);
+  $('set-ms-tenant').value = settings.msTenant;
+  $('set-ms-client').value = settings.msClient;
+  paintMs();
   $('remind-help').textContent = '';
   $('seal-preview').textContent = sealText(settings.seal);
   $('set-model').replaceChildren(...(model.list.length
@@ -113,6 +116,44 @@ $('logout-daou').onclick = async () => {
   $('settings-error').textContent = '';
   try { await seop.logoutDaou(); await refresh(); toast('다우오피스에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
 };
+/** Microsoft 365 로그인 상태 한 줄 */
+function paintMs(note) {
+  const { ready, account } = S.ms;
+  const waiting = Boolean($('ms-login').dataset.waiting);
+  $('ms-login').textContent = waiting ? '로그인 그만두기' : account ? '다시 로그인' : '로그인';
+  $('ms-logout').hidden = !account || waiting;
+  $('ms-state').textContent = note || (account ? `${account.name}${account.mail ? ` (${account.mail})` : ''}로 로그인돼 있어요.`
+    : ready ? '로그인 전이에요.' : '두 ID를 적고 로그인을 누르세요.');
+}
+$('ms-login').onclick = async () => {
+  $('settings-error').textContent = '';
+  if ($('ms-login').dataset.waiting) {
+    await seop.msCancel();
+    return;
+  }
+  try {
+    await seop.saveSettings({ msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value });
+  } catch (err) {
+    $('settings-error').textContent = err.message;
+    return;
+  }
+  $('ms-login').dataset.waiting = '1';
+  paintMs('브라우저에서 회사 계정으로 로그인해 주세요. 권한 동의 화면이 나오면 내용을 읽고 수락하면 돼요. "관리자 승인 필요"가 나오면 승인 요청은 누르지 말고 여기서 그만두세요.');
+  let note = '';
+  try {
+    const me = await seop.msLogin();
+    toast(`Microsoft에 ${me.name}(으)로 로그인했어요`);
+  } catch (err) {
+    note = err.message;
+  }
+  delete $('ms-login').dataset.waiting;
+  await refresh();
+  paintMs(note);
+};
+$('ms-logout').onclick = async () => {
+  $('settings-error').textContent = '';
+  try { await seop.msLogout(); await refresh(); paintMs(); toast('Microsoft에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
+};
 $('test-remind').onclick = async () => {
   const out = await seop.testReminder().catch(() => 'off');
   $('remind-help').textContent = out === 'off'
@@ -127,6 +168,7 @@ $('settings-form').addEventListener('submit', async (event) => {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
     practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
+    msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {

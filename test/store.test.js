@@ -39,3 +39,12 @@ test('점심과 반차 기준', () => {
   assert.throws(() => settings.save({ lunchEnd: '' }));
   assert.equal(settings.save({ lunchStart: '', lunchEnd: '', halfAt: '' }).lunchStart, '');
 });
+
+test('Microsoft 앱 등록 ID는 모양을 확인한다', () => {
+  const s = settings.save({ msTenant: ' Contoso.COM ', msClient: 'ABCDEF01-2345-6789-ABCD-EF0123456789' });
+  assert.equal(s.msTenant, 'contoso.com');
+  assert.equal(s.msClient, 'abcdef01-2345-6789-abcd-ef0123456789');
+  assert.throws(() => settings.save({ msClient: 'contoso.com' }), /클라이언트/);
+  assert.throws(() => settings.save({ msTenant: 'abc' }), /테넌트/);
+  assert.equal(settings.save({ msTenant: '', msClient: '' }).msTenant, '');
+});

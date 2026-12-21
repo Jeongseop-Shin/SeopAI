@@ -2,20 +2,23 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
-  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell,
+  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage,
 } = require('electron');
 
 const paths = require('./paths');
 const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
-const { settings, todos, slips, outside, told, validDate, validTime } = require('./store');
+const { settings, todos, slips, outside, told, msSeen, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
 const { readCommand, readMessage, readTodo } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
 const update = require('./update');
+const { createLogin } = require('./ms/login');
+const { createGraph } = require('./ms/graph');
+const read = require('./ms/read');
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
@@ -252,6 +255,129 @@ async function switchOver() {
   app.quit();
 }
 
+// ---------------------------------------------------------------- Microsoft 365 (Teams, 메일)
+
+const msLogin = createLogin({
+  file: paths.msLoginFile(),
+  // 다우오피스 로그인처럼 Windows 계정에 묶인 암호로 잠근다
+  lock: {
+    can: () => safeStorage.isAsyncEncryptionAvailable(),
+    encrypt: (text) => safeStorage.encryptStringAsync(text),
+    decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
+  },
+  open: (url) => shell.openExternal(url),
+});
+/** 설정에 적힌 앱 등록 ID. 없으면 오류 */
+function msCfg() {
+  const { msTenant: tenant, msClient: client } = settings.get();
+  if (!tenant || !client) throw Object.assign(new Error('설정 > Microsoft 365에 테넌트 ID와 클라이언트 ID를 먼저 적어 주세요.'), { login: true });
+  return { tenant, client };
+}
+const graph = createGraph((opts) => msLogin.token(msCfg(), opts));
+async function msState() {
+  const { msTenant, msClient } = settings.get();
+  const ready = Boolean(msTenant && msClient);
+  return { ready, account: ready ? await msLogin.account({ tenant: msTenant, client: msClient }) : null, waiting: msLogin.waiting() };
+}
+/** 로그인한 나. 예전 로그인이라 모르면 한 번 물어서 기억한다. */
+async function msMe() {
+  const cfg = msCfg();
+  const known = await msLogin.account(cfg);
+  if (known?.id) return known;
+  const me = await graph.me();
+  await msLogin.remember(cfg, me);
+  return me;
+}
+async function msSignIn() {
+  const cfg = msCfg();
+  await msLogin.signIn(cfg);
+  const me = await graph.me();
+  await msLogin.remember(cfg, me);
+  if (msSeen.get().who !== me.id) msSeen.forget(); // 다른 사람으로 바꿔 들어왔으면 처음부터 읽는다
+  show();
+  return me;
+}
+
+let people = { at: 0, list: [] };
+/** 보낼 수 있는 사람: 나와 1:1 채팅이 있는 사람. 최근에 얘기한 사람부터. */
+async function msPeople(fresh = false) {
+  if (!fresh && Date.now() - people.at < 10 * 60 * 1000) return people.list;
+  const me = await msMe();
+  const [list, recent] = await Promise.all([graph.people(me.id), graph.recent()]);
+  const rank = new Map((recent || []).map((c, i) => [c.id, i]));
+  list.sort((a, b) => (rank.get(a.chatId) ?? 1e9) - (rank.get(b.chatId) ?? 1e9) || a.name.localeCompare(b.name, 'ko'));
+  people = { at: Date.now(), list };
+  return list;
+}
+
+const CHATS_MAX = 15;
+const MAIL_MAX = 25;
+/**
+ * 지난번에 읽은 뒤로 온 1:1 채팅과 받은 메일을 가져온다. 처음이면 하루치, 오래 안 읽었어도 사흘치까지만.
+ * 할 일 뽑기는 화면에서 한 건씩 "메시지 정리"로 돌린다. 다 끝나면 msDone으로 읽은 곳을 옮긴다.
+ */
+async function msFetch() {
+  const me = await msMe();
+  const now = Date.now();
+  const seen = msSeen.get().who === me.id ? msSeen.get() : {};
+  const since = (iso) => new Date(Math.max(Date.parse(iso) || now - 24 * 3600e3, now - 3 * 24 * 3600e3)).toISOString();
+  const chatSince = since(seen.chats);
+  const mailSince = since(seen.mail);
+  const sources = [];
+  const notes = [];
+
+  try {
+    const names = new Map((await msPeople(true)).map((p) => [p.chatId, p]));
+    const recent = await graph.recent();
+    let ids = recent
+      ? recent.filter((c) => c.chatType === 'oneOnOne' && c.last && Date.parse(c.last) > Date.parse(chatSince)).map((c) => c.id)
+      : [...names.keys()];
+    if (ids.length > CHATS_MAX) notes.push(`1:1 채팅이 많아서 최근 ${CHATS_MAX}곳만 읽었어요.`);
+    ids = ids.slice(0, CHATS_MAX);
+    for (const id of ids) {
+      const found = read.chatSource(await graph.messages(id, chatSince), me, chatSince, names.get(id));
+      if (found) sources.push({ ...found, chatId: id });
+    }
+  } catch (err) {
+    if (err.login) throw err;
+    notes.push(`Teams를 읽지 못했어요. ${err.message}`);
+  }
+  try {
+    const mails = await graph.mails(mailSince);
+    if (mails.length >= 50) notes.push('메일이 많아서 최근 50통만 읽었어요.');
+    let count = 0;
+    for (const m of mails) {
+      const found = read.mailSource(m, me);
+      if (found && count < MAIL_MAX) { sources.push(found); count += 1; }
+    }
+    if (count >= MAIL_MAX) notes.push(`메일은 최근 ${MAIL_MAX}통만 정리해요.`);
+  } catch (err) {
+    if (err.login) throw err;
+    notes.push(`메일을 읽지 못했어요. ${err.message}`);
+  }
+  return { sources, notes, since: Math.min(Date.parse(chatSince), Date.parse(mailSince)), until: new Date(now).toISOString(), who: me.id };
+}
+
+/** Teams 1:1 채팅 보내기. 도장을 찍은 뒤에만 부른다. */
+async function sendTeams(id, fields) {
+  const text = String(fields.text || '').trim();
+  if (!text) throw new Error('보낼 내용을 적어 주세요.');
+  if (text.length > 4000) throw new Error('한 번에 4000자까지 보낼 수 있어요.');
+  const who = (await msPeople()).find((p) => p.chatId === String(fields.chatId || ''));
+  if (!who) throw new Error('받는 사람을 다시 골라 주세요.');
+  try {
+    await graph.send(who.chatId, text);
+  } catch (err) {
+    if (!err.unsure) throw err; // 확실히 안 나갔으면 다시 누를 수 있게 둔다
+    pending.delete(id);
+    slips.add({ type: 'teams', fields: { to: who.name, text, chatId: who.chatId }, status: 'unsure' });
+    return { text: `보내다가 연결이 끊겨서 갔는지 모르겠어요. Teams에서 ${who.name}님과의 채팅을 확인해 주세요.` };
+  }
+  pending.delete(id); // 보낸 뒤에는 다시 누를 수 없게 해서 두 번 가는 일을 막는다
+  slips.add({ type: 'teams', fields: { to: who.name, text, chatId: who.chatId }, status: 'posted' });
+  return { text: `${who.name}님에게 Teams로 보냈어요.` };
+}
+
 // ---------------------------------------------------------------- 요청 처리
 
 /** 쓸 수 있는 로컬 모델 상태. 고른 모델이 없으면 첫 번째 것을 쓴다. */
@@ -276,9 +402,9 @@ const pending = new Map();
 const UNSUPPORTED = {
   change: '말로 취소하거나 바꾸는 건 아직 못 해요. SeopAI로 잡은 회의실은 신청함에서 취소할 수 있고, 나머지는 다우오피스에서 바꿔 주세요.',
   ask: '조회는 아직 못 해요. 다우오피스에서 확인해 주세요.',
-  mail: '메일은 아직 연결 전이에요. IT팀 승인이 나면 붙일 수 있어요.',
-  teams: 'Teams는 아직 연결 전이에요. IT팀 승인이 나면 붙일 수 있어요.',
-  other: '회의실 예약, 휴가 신청, 할 일 추가를 할 수 있어요. 받은 메시지는 "메시지 정리"로 바꿔서 붙여넣으세요.',
+  mail: '메일 보내기는 아직 못 해요. 받은 메일에서 할 일을 뽑는 건 "Teams·메일 확인"으로 할 수 있어요.',
+  teams: 'Teams로 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
+  other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기를 할 수 있어요. 받은 메시지는 "메시지 정리"로 바꿔서 붙여넣으세요.',
 };
 
 async function ask(text) {
@@ -286,6 +412,11 @@ async function ask(text) {
   const read = await readCommand(text, { base, ask: await asker(), work: settings.get() });
   if (read.intent === 'todo') {
     return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
+  }
+  if (read.intent === 'inbox') return { kind: 'inbox' };
+  if (read.intent === 'teams') {
+    if (!(await msState()).account) return { kind: 'text', text: UNSUPPORTED.teams, openSettings: true };
+    return { kind: 'slip', slip: openSlip('teams', read.fields, read.notes) };
   }
   if (read.unsupported === 'connect' || read.intent === 'other') {
     return { kind: 'text', text: UNSUPPORTED[read.intent] };
@@ -299,7 +430,8 @@ function openSlip(type, fields, notes = []) {
   const id = randomUUID();
   pending.set(id, { type });
   const { practice: fake, leaveSubmit } = settings.get();
-  return { id, type, fields, notes, practice: fake, auto: leaveSubmit === 'auto' };
+  // 연습 모드는 다우오피스만 흉내 낸다. Teams는 언제나 실제로 보낸다.
+  return { id, type, fields, notes, practice: type !== 'teams' && fake, auto: leaveSubmit === 'auto' };
 }
 
 /** 버튼으로 바로 여는 빈 신청서. 회의실은 다음 정각부터 한 시간으로 채워 둔다. */
@@ -458,6 +590,7 @@ async function approve(id, fields) {
   if (!job) throw new Error('이미 처리한 신청이에요.');
   const cfg = settings.get();
 
+  if (job.type === 'teams') return sendTeams(id, fields);
   if (job.type === 'room') {
     const f = checkRoom(fields);
     const line = `${when.formatDate(f.date)} ${f.start}~${f.end}`;
@@ -496,7 +629,7 @@ async function approve(id, fields) {
 // 화면에서 부를 수 있는 일은 아래가 전부다.
 const api = {
   state: async () => ({
-    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(), ...daouState(),
+    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(), ms: await msState(), ...daouState(),
   }),
   ask: (text) => ask(String(text).slice(0, 2000)),
   digest: async (text, received) => readMessage(String(text).slice(0, 20000), {
@@ -539,6 +672,10 @@ const api = {
     const next = settings.save(patch || {});
     if (next.openAtLogin !== was.openAtLogin) startWithPc(next.openAtLogin);
     if (next.practice !== was.practice || next.daouUrl !== was.daouUrl) followDaou();
+    if (next.msTenant !== was.msTenant || next.msClient !== was.msClient) {
+      people = { at: 0, list: [] };
+      msSeen.forget();
+    }
     return next;
   },
   testReminder: () => notify({ title: '10분 뒤: 알림 시험', body: '이렇게 알려 드려요. 누르면 SeopAI가 열려요.' }),
@@ -555,6 +692,22 @@ const api = {
     return 'going';
   })(),
   openDaou: () => { live.show(settings.get().daouUrl); },
+  msLogin: () => msSignIn(),
+  msCancel: () => { msLogin.cancel(); },
+  msLogout: async () => {
+    msLogin.cancel();
+    await msLogin.logout();
+    msSeen.forget();
+    people = { at: 0, list: [] };
+  },
+  msPeople: () => msPeople(),
+  msFetch: () => msFetch(),
+  /** 할 일 뽑기를 다 돌렸으면 거기까지 읽은 것으로 둔다. */
+  msDone: async (until, who) => {
+    if (who !== (await msMe()).id) return;
+    if (Date.parse(until) > Date.now() + 60 * 1000) throw new Error('시각이 이상해요.');
+    msSeen.save(new Date(Date.parse(until)).toISOString(), who);
+  },
   logoutDaou: async () => {
     await following;
     await live.logout(settings.get().daouUrl, paths.loginFile());

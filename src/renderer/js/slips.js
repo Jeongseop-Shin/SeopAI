@@ -3,12 +3,14 @@
 const SLIPS = {
   room: { title: '회의실 예약', form: roomForm, go: '도장 찍고 예약하기' },
   leave: { title: '휴가 신청', form: leaveForm, go: '도장 찍고 신청하기' },
+  teams: { title: 'Teams 메시지', form: teamsForm, go: '도장 찍고 보내기' },
 };
 const STATUS = {
   practice: '연습', booked: '예약됨', cancelled: '취소함', unsure: '예약됐는지 확인 필요', handed: '다우오피스에서 마무리 필요', done: '마무리함',
-  sent: '결재 진행 중', approved: '승인됨', returned: '반려됨',
+  sent: '결재 진행 중', approved: '승인됨', returned: '반려됨', posted: '보냄',
 };
-const statusOf = (s) => (s.type === 'leave' && s.status === 'unsure' ? '올라갔는지 확인 필요' : STATUS[s.status]);
+const UNSURE = { leave: '올라갔는지 확인 필요', teams: '갔는지 Teams에서 확인 필요' };
+const statusOf = (s) => (s.status === 'unsure' && UNSURE[s.type]) || STATUS[s.status];
 
 const row = (label, ...fields) => el('div', { className: 'row' }, el('span', { textContent: label }), el('div', {}, ...fields));
 const seal = () => el('span', { className: 'seal', textContent: sealText(S.settings.seal) });
@@ -465,6 +467,43 @@ function leaveForm({ fields, practice }) {
   };
 }
 
+/** 이름을 비교하기 좋게. 띄어쓰기와 괄호 속 부서 이름을 뺀다. */
+const nameKey = (s) => String(s || '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/\s+/g, '').toLowerCase();
+
+/** Teams 1:1 채팅 보내기. 나와 1:1 채팅이 있는 사람에게만 보낸다. */
+function teamsForm({ fields }) {
+  const to = el('select', { ariaLabel: '받는 사람' }, el('option', { value: '', textContent: '목록을 불러오고 있어요' }));
+  const hint = el('small', { className: 'hint' });
+  const text = el('textarea', { rows: 4, maxLength: 4000, ariaLabel: '보낼 내용', value: fields.text || '' });
+  let failed = '';
+  let loaded = false;
+  const card = () => to.closest('.slip');
+  seop.msPeople().then((people) => {
+    const want = nameKey(fields.to);
+    const best = want && (people.find((p) => nameKey(p.name) === want)
+      || people.find((p) => nameKey(p.name).includes(want) || (nameKey(p.name).length > 1 && want.includes(nameKey(p.name)))));
+    to.replaceChildren(el('option', { value: '', textContent: people.length ? '받는 사람 고르기' : '1:1 채팅이 없어요' }),
+      ...people.map((p) => el('option', { value: p.chatId, textContent: p.email ? `${p.name} (${p.email})` : p.name, selected: p === best })));
+    if (want && !best) hint.textContent = `"${fields.to}"님과의 1:1 채팅을 못 찾았어요. 목록에서 골라 주세요.`;
+    else hint.textContent = '나와 1:1 채팅이 있는 사람에게만 보낼 수 있어요.';
+  }).catch((err) => {
+    failed = err.message;
+    to.replaceChildren(el('option', { value: '', textContent: '목록을 못 불러왔어요' }));
+    hint.textContent = err.message;
+  }).finally(() => {
+    loaded = true;
+    card()?.dispatchEvent(new Event('slip-info'));
+  });
+  return {
+    separate: () => false,
+    label: () => (to.value ? `도장 찍고 ${to.selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '')}님에게 보내기` : ''),
+    problem: () => (!loaded ? '받는 사람 목록을 불러오고 있어요.' : failed || (!to.value ? '받는 사람을 골라 주세요.' : !text.value.trim() ? '보낼 내용을 적어 주세요.' : '')),
+    read: () => ({ chatId: to.value, text: text.value }),
+    rows: [row('받는 사람', to, hint), row('내용', text)],
+    init: (node) => to.addEventListener('change', () => node.dispatchEvent(new Event('slip-info'))),
+  };
+}
+
 function slipCard(slip) {
   const kind = SLIPS[slip.type];
   const form = kind.form(slip);
@@ -475,6 +514,7 @@ function slipCard(slip) {
   /** 도장을 찍으면 무슨 일이 일어나는지 미리 알려 준다. */
   function promise() {
     if (slip.practice) return '연습, 실제로 신청되지 않아요';
+    if (slip.type === 'teams') return '도장을 찍으면 바로 보내져요';
     if (slip.type === 'room') return '도장을 찍으면 실제로 예약돼요';
     if (form.separate()) return '마무리는 다우오피스에서 직접';
     return slip.auto ? '도장을 찍으면 결재요청까지 올라가요' : '결재요청은 직접 눌러요';
@@ -491,7 +531,8 @@ function slipCard(slip) {
     card.classList.toggle('blocked', Boolean(form.blocked?.()));
     if (!go.disabled) go.lastChild.textContent = goText();
   });
-  const lock = (on) => card.querySelectorAll('input, select, button').forEach((n) => {
+  form.init?.(card);
+  const lock = (on) => card.querySelectorAll('input, select, textarea, button').forEach((n) => {
     if (on) { n.dataset.was = n.disabled; n.disabled = true; } else n.disabled = n.dataset.was === 'true';
   });
 
@@ -504,7 +545,8 @@ function slipCard(slip) {
     if (error.textContent) return;
     const fields = form.read();
     const label = go.lastChild.textContent;
-    if (!slip.practice && slip.type === 'room') go.lastChild.textContent = '예약하고 있어요. 10초쯤 걸려요.';
+    if (slip.type === 'teams') go.lastChild.textContent = '보내고 있어요.';
+    else if (!slip.practice && slip.type === 'room') go.lastChild.textContent = '예약하고 있어요. 10초쯤 걸려요.';
     else if (!slip.practice && !form.separate()) go.lastChild.textContent = '신청하고 있어요. 30초쯤 걸려요.';
     lock(true);
     try {
@@ -538,13 +580,18 @@ function slipCard(slip) {
 function slipLine(s) {
   const f = s.fields;
   if (s.type === 'room') return [f.title || f.room || '회의실', `${shortDate(f.date)} ${f.start}~${f.end}`];
+  if (s.type === 'teams') {
+    const at = new Date(s.at);
+    const ymd = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+    return [`${f.to}님에게`, `${shortDate(ymd)} ${at.toTimeString().slice(0, 5)}`];
+  }
   if (f.endDate > f.date) return [f.type, `${shortDate(f.date)} ~ ${shortDate(f.endDate)}`];
   return [f.type, f.start ? `${shortDate(f.date)} ${f.start}~${f.end}` : shortDate(f.date)];
 }
 
 function recordCard(s) {
   const [name, time] = slipLine(s);
-  const more = s.type === 'room' ? [f => f.title && f.room, f => f.people && `${f.people}명`] : [f => f.reason];
+  const more = s.type === 'room' ? [f => f.title && f.room, f => f.people && `${f.people}명`] : s.type === 'teams' ? [] : [f => f.reason];
   const actions = el('div', { className: 'actions' });
   const error = el('p', { className: 'error', role: 'alert' });
   const button = (textContent, onclick, className = 'plain') => el('button', { type: 'button', className, textContent, onclick });
@@ -587,6 +634,7 @@ function recordCard(s) {
       el('p', { className: 'kind', textContent: SLIPS[s.type].title }),
       el('h3', { textContent: name }),
       el('p', { textContent: [time, ...more.map((get) => get(s.fields))].filter(Boolean).join(', ') }),
+      s.type === 'teams' && el('p', { className: 'said', textContent: s.fields.text }),
       el('p', { className: 'state', textContent: statusOf(s) }), error),
     actions);
 }

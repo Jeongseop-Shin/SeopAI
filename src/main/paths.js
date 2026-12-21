@@ -20,4 +20,6 @@ module.exports = {
   outsideFile: () => path.join(home(), 'daou.json'),
   toldFile: () => path.join(home(), 'reminded.json'),
   loginFile: () => path.join(home(), 'daou-login.bin'),
+  msLoginFile: () => path.join(home(), 'ms-login.bin'),
+  msFile: () => path.join(home(), 'ms.json'),
 };

@@ -146,3 +146,33 @@ test('채팅으로 할 일을 추가한다', async () => {
   assert.equal((await cmd('금요일 3시 회의실 잡아줘')).intent, 'room');
   assert.equal(await todo('할 일이 너무 많아'), undefined);
 });
+
+test('Teams로 보내기: 받는 사람과 내용', async () => {
+  const r = await cmd("김하나 대리님한테 팀즈로 '내일 회의 3시로 미뤄도 될까요?' 보내줘");
+  assert.equal(r.intent, 'teams');
+  assert.deepEqual(r.fields, { to: '김하나', text: '내일 회의 3시로 미뤄도 될까요?' });
+  assert.deepEqual(r.notes, []);
+  // 따옴표가 없으면 "~라고/~고" 앞까지를 내용으로
+  assert.deepEqual((await cmd('팀즈로 박두리에게 보고서 다 됐다고 전해줘')).fields, { to: '박두리', text: '보고서 다 됐다' });
+  // 내용에 회의실이나 휴가가 있어도 Teams
+  assert.equal((await cmd('김하나한테 팀즈로 회의실 잡았다고 보내줘')).intent, 'teams');
+  assert.equal((await cmd('팀즈로 보내줘')).notes.length, 2);
+});
+
+test('Teams: 모델은 내용을 다듬을 수 있지만 받는 사람을 지어낼 수는 없다', async () => {
+  const ask = async () => ({ intent: 'teams', date_text: '', time_text: '', title: '', reason: '', to: '이수진', message: '보고서 작성을 마쳤습니다.' });
+  const r = await cmd('팀즈로 박두리에게 보고서 다 됐다고 전해줘', ask);
+  assert.deepEqual(r.fields, { to: '박두리', text: '보고서 작성을 마쳤습니다.' });
+  assert.match(r.notes[0], /모델이 다듬은/);
+  const quoted = await cmd('팀즈로 박두리에게 "다 됐어요" 보내줘', ask);
+  assert.equal(quoted.fields.text, '다 됐어요'); // 따옴표 안 글은 그대로
+  const ghost = await cmd('팀즈로 보고서 다 됐다고 보내줘', ask);
+  assert.equal(ghost.fields.to, ''); // 글에 없는 이름은 쓰지 않는다
+});
+
+test('Teams나 메일을 확인해 달라는 말', async () => {
+  assert.equal((await cmd('Teams랑 메일 확인해줘')).intent, 'inbox');
+  assert.equal((await cmd('팀즈 새로 온 거 정리해줘')).intent, 'inbox');
+  assert.equal((await cmd('메일 왔어?')).intent, 'inbox');
+  assert.equal((await cmd('김대리한테 메일 보내줘')).unsupported, 'connect');
+});
