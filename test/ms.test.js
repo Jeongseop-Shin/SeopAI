@@ -53,7 +53,7 @@ const browser = (st, how = 'ok') => async (url) => {
   const p = u.searchParams;
   assert.equal(p.get('code_challenge_method'), 'S256');
   assert.match(p.get('scope'), /Chat\.Read/);
-  assert.doesNotMatch(p.get('scope'), /Mail\.Send/);
+  assert.match(p.get('scope'), /Mail\.Send/);
   const back = new URL(p.get('redirect_uri'));
   assert.equal(back.hostname, 'localhost');
   const code = `c${Math.random()}`;
@@ -213,6 +213,23 @@ test('메시지와 메일은 정해진 조건으로 부르고, 보내기는 글�
   assert.deepEqual(JSON.parse(g.seen[2].body), { body: { contentType: 'html', content: '내일 &lt;3시&gt;<br>괜찮아요 &amp; &quot;네&quot;' } });
   assert.throws(() => chatPath('../../me/sendMail'), /이상/);
   await assert.rejects(api.send('19:a/../x', 'hi'), /이상/);
+  g.close();
+});
+
+test('메일 답장과 새 메일', async () => {
+  const g = await fakeGraph(() => [202, {}]);
+  const api = createGraph(async () => 't');
+  await api.replyMail('AAMkAG=_-x123', '네, 확인했습니다.\n감사합니다.');
+  await api.sendMail({ to: 'du@x.com', subject: '견적', text: '<첨부> 확인 부탁드려요' });
+  assert.equal(g.seen[0].method, 'POST');
+  assert.match(g.seen[0].url, /\/me\/messages\/AAMkAG=_-x123\/reply$/);
+  assert.deepEqual(JSON.parse(g.seen[0].body), { comment: '네, 확인했습니다.<br>감사합니다.' });
+  assert.deepEqual(JSON.parse(g.seen[1].body), {
+    message: { subject: '견적', body: { contentType: 'HTML', content: '&lt;첨부&gt; 확인 부탁드려요' }, toRecipients: [{ emailAddress: { address: 'du@x.com' } }] },
+    saveToSentItems: true,
+  });
+  await assert.rejects(api.sendMail({ to: '박두리', subject: 's', text: 't' }), /주소/);
+  await assert.rejects(api.replyMail('../../sendMail', 't'), /이상/);
   g.close();
 });
 

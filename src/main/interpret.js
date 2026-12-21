@@ -23,24 +23,31 @@ function todoRequest(text) {
 }
 
 const CHANGE = /취소|변경|옮겨|옮기|바꿔|미뤄|삭제/;
-const SEND = /보내|전해|전달|남겨|말해|물어봐/;
+const SEND = /보내|전해|전달|남겨|말해|물어봐|답장/;
 const CHECK = /확인|읽어|정리|찾아|봐\s*줘|봐줘|왔(?:어|나|는)/;
 const TITLES = '대리|과장|차장|부장|팀장|실장|본부장|이사|상무|전무|대표|선임|책임|수석|매니저|프로|사원|주임|선배|후배';
 const TO = new RegExp(`([가-힣A-Za-z]{2,12}?)(?:\\s*(?:${TITLES}))?\\s*(?:님|씨)?\\s*(?:한테|에게|께)(?![가-힣])`);
 const QUOTED = /["“”'‘’「『]([^"“”'‘’「」『』]{1,1000})["“”'‘’」』]/;
 
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+const CHANNEL = {
+  teams: /(?:팀즈|teams)\s*(?:로|에서|에|메시지로|메세지로|채팅으로|dm으로)?/gi,
+  mail: /(?:이?메일|mail)\s*(?:로|을|를|에)?/gi,
+};
+
 /** "김하나한테 팀즈로 '내일 3시 괜찮아요' 보내줘" -> { to: '김하나', text: '내일 3시 괜찮아요', quoted: true } */
-function teamsParts(text) {
+function teamsParts(text, channel = 'teams') {
   const src = String(text).trim();
   const quoted = src.match(QUOTED)?.[1]?.trim() || '';
-  const plainText = quoted ? src.replace(QUOTED, ' ') : src;
-  let to = plainText.match(TO)?.[1] || '';
-  if (/^(?:팀즈|teams|메시지|메세지)/i.test(to)) to = '';
+  const plainText = (quoted ? src.replace(QUOTED, ' ') : src).replace(EMAIL, (m) => ` ${m.replace(/[@.]/g, ' ')} `);
+  let to = src.replace(QUOTED, ' ').match(EMAIL)?.[0] || plainText.match(TO)?.[1] || '';
+  if (/^(?:팀즈|teams|메시지|메세지|메일|이메일)/i.test(to)) to = '';
   if (quoted) return { to, text: quoted, quoted: true };
   // 받는 사람과 "팀즈로" 같은 말을 빼고, "~라고 보내줘" 앞까지를 내용으로 본다.
   const body = plainText
     .replace(TO, ' ')
-    .replace(/(?:팀즈|teams)\s*(?:로|에서|에|메시지로|메세지로|채팅으로|dm으로)?/gi, ' ')
+    .replace(/[\w.+-]+ [\w-]+(?: [\w-]+)+\s*(?:한테|에게|께|로|으로)?/, (m) => (EMAIL.test(src) ? ' ' : m))
+    .replace(CHANNEL[channel], ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .match(/^(.*?)\s*(?:(?:이)?라고|(?<=[가-힣])고)?\s*(?:좀\s*)?(?:메시지|메세지|채팅|dm)?\s*(?:를|을)?\s*(?:보내|전해|전달|남겨|말해|물어봐)/i)?.[1]?.trim() || '';
@@ -88,8 +95,9 @@ const COMMAND_SCHEMA = {
     reason: { type: 'string' },
     to: { type: 'string' },
     message: { type: 'string' },
+    subject: { type: 'string' },
   },
-  required: ['intent', 'date_text', 'time_text', 'title', 'reason', 'to', 'message'],
+  required: ['intent', 'date_text', 'time_text', 'title', 'reason', 'to', 'message', 'subject'],
 };
 // 형식을 프롬프트에도 적는 이유: 생각을 끄면 schema를 무시하는 모델이 있다.
 const COMMAND_SYSTEM = `너는 회사원의 요청을 분류한다. JSON으로만 답한다.
@@ -98,10 +106,11 @@ date_text: 요청에 나온 날짜. 직접 계산하지 말고 "다음 주 금�
 time_text: 요청에 나온 시간. 없으면 빈 문자열.
 title: 회의 이름이나 목적. 요청에 있을 때만 적는다.
 reason: 휴가 사유. 요청에 있을 때만 적는다.
-to: Teams 메시지를 받을 사람 이름. 직함과 "님"은 뺀다. 없으면 빈 문자열.
+to: Teams 메시지나 메일을 받을 사람 이름(메일 주소가 있으면 주소). 직함과 "님"은 뺀다. 없으면 빈 문자열.
 message: 그 사람에게 보낼 글. 요청에 담긴 뜻만 존댓말 한두 문장으로 쓴다. 따옴표 안에 적힌 글이 있으면 그대로 옮긴다. 없으면 빈 문자열.
+subject: 메일을 보내는 요청일 때만, 내용을 짧게 줄인 메일 제목. 아니면 빈 문자열.
 요청에 없는 내용은 절대 지어내지 않는다.
-형식: {"intent":"room","date_text":"","time_text":"","title":"","reason":"","to":"","message":""}`;
+형식: {"intent":"room","date_text":"","time_text":"","title":"","reason":"","to":"","message":"","subject":""}`;
 
 /** @param ask 로컬 모델 호출 함수. 모델을 안 쓰면 null */
 async function readCommand(text, { base, ask, work }) {
@@ -125,8 +134,10 @@ async function readCommand(text, { base, ask, work }) {
   if (guess && hits.length !== 1 && guess.intent in INTENTS) intent = guess.intent;
   // 내용에 "회의"나 "휴가"가 들어 있어도 팀즈로 보내라는 말이면 Teams다.
   if (INTENTS.teams.test(src) && SEND.test(src)) intent = 'teams';
+  else if (INTENTS.mail.test(src) && SEND.test(src)) intent = 'mailsend';
   if (intent === 'other') return { intent };
   if (intent === 'teams') return teamsCommand(text, guess);
+  if (intent === 'mailsend') return mailCommand(text, guess);
   if (CHANGE.test(src)) return { intent, unsupported: 'change' };
   if (ASK.test(src)) return { intent, unsupported: 'ask' };
   if (intent === 'mail' || intent === 'teams') return { intent, unsupported: 'connect' };
@@ -195,6 +206,25 @@ function teamsCommand(text, guess) {
   if (!to) notes.push('누구에게 보낼지 못 찾았어요. 목록에서 골라 주세요.');
   if (!body) notes.push('보낼 내용을 못 찾았어요. 직접 적어 주세요.');
   return { intent: 'teams', notes, fields: { to, text: body } };
+}
+
+/** 메일로 보낼 글. Teams와 같지만 제목이 있다. 받는 사람은 이름이나 글에 적힌 주소만 인정한다. */
+function mailCommand(text, guess) {
+  const rule = teamsParts(text, 'mail');
+  const squash = (s) => String(s || '').replace(/\s+/g, '');
+  const notes = [];
+  let to = rule.to;
+  if (!to && guess?.to && squash(text).includes(squash(guess.to))) to = String(guess.to).trim().slice(0, 80);
+  let body = rule.text;
+  const model = String(guess?.message || '').trim().slice(0, 3000);
+  if (!rule.quoted && model) {
+    body = model;
+    notes.push('모델이 다듬은 문장이에요. 보내기 전에 꼭 읽어 보세요.');
+  }
+  const subject = String(guess?.subject || '').trim().slice(0, 120) || body.split('\n')[0].slice(0, 30);
+  if (!to) notes.push('누구에게 보낼지 못 찾았어요. 직접 골라 주세요.');
+  if (!body) notes.push('보낼 내용을 못 찾았어요. 직접 적어 주세요.');
+  return { intent: 'mailsend', notes, fields: { to, subject, text: body } };
 }
 
 // ------------------------------------------------------------ 메시지 정리

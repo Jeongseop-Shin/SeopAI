@@ -317,6 +317,7 @@ details > button { margin: 6px 0 0 -12px; }
 .record.teams .kind { background: var(--teams-soft); color: var(--teams); }
 .record .said { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .record.posted .state { color: var(--teams); }
+.record.mail.posted .state { color: var(--room); }
 .record h3 { font-size: 19px; font-weight: 800; line-height: 1.35; }
 .record .state { margin-top: 5px; font-size: 14px; font-weight: 700; }
 .record.handed .state, .record.unsure .state, .record.returned .state { color: var(--bad); }
@@ -383,6 +384,13 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .slip { --c: var(--room); --c-soft: var(--room-soft); flex: none; border-radius: 16px; border: 1.5px solid var(--c); overflow: hidden; }
 .slip.leave { --c: var(--leave); --c-soft: var(--leave-soft); }
 .slip.teams { --c: var(--teams); --c-soft: var(--teams-soft); }
+.slip.mail { --c: var(--room); --c-soft: var(--room-soft); }
+.slip.mail .row { grid-template-columns: 64px minmax(0, 1fr); }
+.slip.mail .row input[type=text] { border-color: var(--line); }
+.slip.mail textarea { flex: 1; min-width: 0; resize: vertical; line-height: 1.5; margin: 4px 0; }
+.slip.mail textarea:focus { border-color: var(--focus); outline: 0; }
+.slip.mail .hint { flex-basis: 100%; color: var(--bad); font-size: 13px; padding-left: 8px; }
+.record.mail .kind { background: var(--room-soft); color: var(--room); }
 .slip.teams .row { grid-template-columns: 64px minmax(0, 1fr); }
 .slip.teams .row select { flex: 1; min-width: 0; border-color: var(--line); }
 .slip.teams textarea { flex: 1; min-width: 0; resize: vertical; line-height: 1.5; margin: 4px 0; }

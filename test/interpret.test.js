@@ -63,7 +63,6 @@ test('날짜가 여러 개면 알려 준다', async () => {
 test('취소, 조회, 메일은 새 신청으로 만들지 않는다', async () => {
   assert.equal((await cmd('금요일 회의실 예약 취소해줘')).unsupported, 'change');
   assert.equal((await cmd('연차 며칠 남았어?')).unsupported, 'ask');
-  assert.equal((await cmd('김대리한테 메일 보내줘')).unsupported, 'connect');
   assert.equal((await cmd('점심 뭐 먹지')).intent, 'other');
 });
 
@@ -174,5 +173,15 @@ test('Teams나 메일을 확인해 달라는 말', async () => {
   assert.equal((await cmd('Teams랑 메일 확인해줘')).intent, 'inbox');
   assert.equal((await cmd('팀즈 새로 온 거 정리해줘')).intent, 'inbox');
   assert.equal((await cmd('메일 왔어?')).intent, 'inbox');
-  assert.equal((await cmd('김대리한테 메일 보내줘')).unsupported, 'connect');
+});
+
+test('메일 보내기: 받는 사람, 제목, 내용', async () => {
+  const r = await cmd('박두리에게 메일로 "견적서 다시 보내드릴게요" 보내줘');
+  assert.equal(r.intent, 'mailsend');
+  assert.deepEqual(r.fields, { to: '박두리', subject: '견적서 다시 보내드릴게요', text: '견적서 다시 보내드릴게요' });
+  assert.equal((await cmd("du@contoso.com으로 메일 보내줘 '자료 잘 받았습니다'")).fields.to, 'du@contoso.com');
+  const ask = async () => ({ intent: 'mail', date_text: '', time_text: '', title: '', reason: '', to: '박두리', message: '회의록 공유드립니다.', subject: '회의록 공유' });
+  const m = await cmd('박두리 프로님께 메일로 회의록 공유한다고 보내줘', ask);
+  assert.deepEqual(m.fields, { to: '박두리', subject: '회의록 공유', text: '회의록 공유드립니다.' });
+  assert.equal((await cmd('김대리한테 메일 보내줘')).notes.length, 1);
 });

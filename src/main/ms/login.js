@@ -13,8 +13,8 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 
 const AUTH = () => process.env.SEOPAI_MS_LOGIN_URL || 'https://login.microsoftonline.com';
-/** 메일 보내기(Mail.Send)는 일부러 받지 않는다. */
-const SCOPES = ['offline_access', 'User.Read', 'Chat.Read', 'Mail.Read', 'ChatMessage.Send'];
+/** 보내는 권한(ChatMessage.Send, Mail.Send)은 도장을 찍은 뒤에만 쓴다. */
+const SCOPES = ['offline_access', 'User.Read', 'Chat.Read', 'Mail.Read', 'ChatMessage.Send', 'Mail.Send'];
 const WAIT = 5 * 60 * 1000;
 const EARLY = 5 * 60 * 1000; // 출입증이 끝나기 5분 전에 새로 받는다
 

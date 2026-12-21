@@ -114,6 +114,7 @@ function createWatch({ graph, me, seen, inbox, analyze, tell, changed, busy, new
       title: src.title || '',
       chatId: src.chatId || '',
       mailId: src.mailId || '',
+      address: src.address || '',
       link: src.link || '',
       at: src.at,
       date: src.date,

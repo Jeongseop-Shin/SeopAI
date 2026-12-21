@@ -69,6 +69,7 @@ function mailSource(mail, me) {
   return {
     kind: 'mail',
     who,
+    address: from.address.toLowerCase(),
     title: subject || '(제목 없음)',
     date: localDate(mail.receivedDateTime),
     at: mail.receivedDateTime,

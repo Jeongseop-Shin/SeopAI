@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Microsoft Graph에서 내 Teams 1:1 채팅과 받은 메일을 읽고, Teams 1:1 채팅을 보낸다.
- * 쓰는 권한: User.Read, Chat.Read, Mail.Read, ChatMessage.Send (모두 "위임됨", 즉 로그인한 나로서)
+ * 쓰는 권한: User.Read, Chat.Read, Mail.Read, ChatMessage.Send, Mail.Send (모두 "위임됨", 즉 로그인한 나로서)
  */
 const BASE = () => process.env.SEOPAI_GRAPH_URL || 'https://graph.microsoft.com/v1.0';
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -12,6 +12,11 @@ function chatPath(id) {
   return `/chats/${id}`;
 }
 const q = (s) => encodeURIComponent(s);
+function mailPath(id) {
+  if (!/^[\w=+\-/]{1,500}$/.test(String(id))) throw new Error('메일 번호가 이상해요.');
+  return `/me/messages/${encodeURIComponent(id)}`;
+}
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 /** @param getToken ({ fresh }) => 출입증. 로그인이 필요하면 err.login이 붙은 오류를 던진다. */
 function createGraph(getToken) {
@@ -105,6 +110,22 @@ function createGraph(getToken) {
       50,
       { prefer: 'outlook.body-content-type="text"' },
     ),
+    /** 받은 메일에 답장한다. 원문은 Outlook이 아래에 붙여 준다. */
+    replyMail: async (mailId, text) => call(`${mailPath(mailId)}/reply`, {
+      method: 'POST',
+      body: { comment: toHtml(text) },
+    }),
+    /** 새 메일을 보낸다. 보낸 편지함에 남긴다. */
+    async sendMail({ to, subject, text }) {
+      if (!EMAIL.test(String(to))) throw new Error('받는 사람 메일 주소가 이상해요.');
+      return call('/me/sendMail', {
+        method: 'POST',
+        body: {
+          message: { subject: String(subject), body: { contentType: 'HTML', content: toHtml(text) }, toRecipients: [{ emailAddress: { address: to } }] },
+          saveToSentItems: true,
+        },
+      });
+    },
     /** 1:1 채팅에 글을 보낸다. 줄바꿈은 그대로 살린다. */
     send: async (chatId, text) => call(`${chatPath(chatId)}/messages`, {
       method: 'POST',
@@ -118,4 +139,4 @@ function toHtml(text) {
     .replace(/\r?\n/g, '<br>');
 }
 
-module.exports = { createGraph, toHtml, chatPath };
+module.exports = { createGraph, toHtml, chatPath, mailPath };

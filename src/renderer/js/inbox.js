@@ -48,7 +48,7 @@ function mailCard(item) {
     try {
       const slip = await seop.inboxSlip(item.id, 'reply');
       const card = slipCard(slip);
-      say(mine(`${item.who}님에게 답장`), card);
+      say(mine(`${item.who}님에게 ${item.kind === 'mail' ? '메일 ' : ''}답장`), card);
       card.querySelector('textarea').focus();
     } catch (err) { fail(err); }
   };
@@ -92,8 +92,8 @@ function mailCard(item) {
     !waiting && item.reply && el('section', { className: 'part' },
       el('h4', { textContent: '답장 초안' }),
       el('blockquote', { textContent: item.reply }),
-      item.kind === 'teams' ? button(item.replied ? '한 번 더 답장하기' : '답장하기', reply, 'go') : button('초안 복사', copy, 'go')),
-    !waiting && item.kind === 'teams' && !item.reply && !item.replied && button('직접 답장 쓰기', reply),
+      button(item.replied ? '한 번 더 답장하기' : '답장하기', reply, 'go'), item.kind === 'mail' && button('초안 복사', copy)),
+    !waiting && !item.reply && !item.replied && button('직접 답장 쓰기', reply),
     el('footer', {}, error, done));
 }
 

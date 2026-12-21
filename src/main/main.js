@@ -376,6 +376,59 @@ async function sendTeams(id, fields, from) {
   return { text: `${who.name}님에게 Teams로 보냈어요.` };
 }
 
+/** 메일을 보낼 수 있는 사람: Teams 1:1 상대, 메일을 보내온 사람, 전에 메일을 보낸 사람. 주소가 있는 사람만. */
+async function msContacts() {
+  const seen = new Map();
+  const add = (name, email) => {
+    const key = String(email || '').toLowerCase();
+    if (key && !seen.has(key)) seen.set(key, { name: name || key, email: key });
+  };
+  for (const p of await msPeople().catch(() => [])) add(p.name, p.email);
+  for (const i of inbox.list()) if (i.kind === 'mail') add(i.who, i.address);
+  for (const s of slips.list()) if (s.type === 'mail' && !s.fields.reply) add(s.fields.to, s.fields.address);
+  return [...seen.values()];
+}
+
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+/** 메일 보내기와 답장. 도장을 찍은 뒤에만 부른다. 답장할 메일은 화면이 아니라 신청서를 열 때 기억해 둔 것을 쓴다. */
+async function sendMail(id, fields, job) {
+  const text = String(fields.text || '').trim();
+  if (!text) throw new Error('보낼 내용을 적어 주세요.');
+  if (text.length > 20000) throw new Error('너무 길어요. 2만 자까지 보낼 수 있어요.');
+  let record;
+  let send;
+  if (job.reply) {
+    const item = inbox.get(job.inbox);
+    if (!item?.mailId) throw new Error('답장할 메일을 찾지 못했어요.');
+    record = { to: item.who, address: item.address || '', subject: `RE: ${item.title}`, text, reply: true };
+    send = () => graph.replyMail(item.mailId, text);
+  } else {
+    const raw = String(fields.to || '').trim();
+    const address = (raw.match(/<([^>]+)>/)?.[1] || raw).trim().toLowerCase();
+    if (!EMAIL.test(address)) throw new Error('받는 사람 메일 주소를 골라 주세요.');
+    const subject = String(fields.subject || '').trim().slice(0, 200);
+    if (!subject) throw new Error('메일 제목을 적어 주세요.');
+    const known = (await msContacts()).find((c) => c.email === address);
+    record = { to: known?.name || address, address, subject, text, reply: false };
+    send = () => graph.sendMail({ to: address, subject, text });
+  }
+  try {
+    await send();
+  } catch (err) {
+    if (!err.unsure) throw err; // 확실히 안 나갔으면 다시 누를 수 있게 둔다
+    pending.delete(id);
+    slips.add({ type: 'mail', fields: record, status: 'unsure' });
+    return { text: '보내다가 연결이 끊겨서 갔는지 모르겠어요. Outlook 보낸 편지함에서 확인해 주세요.' };
+  }
+  pending.delete(id); // 보낸 뒤에는 다시 누를 수 없게 해서 두 번 가는 일을 막는다
+  slips.add({ type: 'mail', fields: record, status: 'posted' });
+  if (job.inbox && inbox.get(job.inbox)) {
+    inbox.patch(job.inbox, { replied: true });
+    win.webContents.send('inbox-changed', { what: 'items', watch: watch.state(), items: inbox.list() });
+  }
+  return { text: `${record.to}님에게 메일을 ${record.reply ? '답장으로 ' : ''}보냈어요.` };
+}
+
 // ---------------------------------------------------------------- 요청 처리
 
 /** 쓸 수 있는 로컬 모델 상태. 고른 모델이 없으면 첫 번째 것을 쓴다. */
@@ -400,8 +453,8 @@ const pending = new Map();
 const UNSUPPORTED = {
   change: '말로 취소하거나 바꾸는 건 아직 못 해요. SeopAI로 잡은 회의실은 신청함에서 취소할 수 있고, 나머지는 다우오피스에서 바꿔 주세요.',
   ask: '조회는 아직 못 해요. 다우오피스에서 확인해 주세요.',
-  mail: '메일 보내기는 아직 못 해요. 받은 메일에서 할 일을 뽑는 건 "Teams·메일 확인"으로 할 수 있어요.',
-  teams: 'Teams로 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
+  mail: '메일을 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
+  teams: 'Teams나 메일로 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
   other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기를 할 수 있어요. 받은 메시지는 "메시지 정리"로 바꿔서 붙여넣으세요.',
 };
 
@@ -412,8 +465,9 @@ async function ask(text) {
     return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
   }
   if (read.intent === 'inbox') return { kind: 'inbox' };
-  if (read.intent === 'teams') {
+  if (read.intent === 'teams' || read.intent === 'mailsend') {
     if (!(await msState()).account) return { kind: 'text', text: UNSUPPORTED.teams, openSettings: true };
+    if (read.intent === 'mailsend') return { kind: 'slip', slip: openSlip('mail', { ...read.fields, reply: false }, read.notes) };
     return { kind: 'slip', slip: openSlip('teams', read.fields, read.notes) };
   }
   if (read.unsupported === 'connect' || read.intent === 'other') {
@@ -424,12 +478,12 @@ async function ask(text) {
   return { kind: 'slip', slip: openSlip(read.intent, read.fields, read.notes) };
 }
 
-function openSlip(type, fields, notes = [], from = '') {
+function openSlip(type, fields, notes = [], from = '', more = {}) {
   const id = randomUUID();
-  pending.set(id, { type, inbox: from }); // 받은함에서 연 신청서면 어느 카드인지 기억한다
+  pending.set(id, { type, inbox: from, ...more }); // 받은함에서 연 신청서면 어느 카드인지 기억한다
   const { practice: fake, leaveSubmit } = settings.get();
   // 연습 모드는 다우오피스만 흉내 낸다. Teams는 언제나 실제로 보낸다.
-  return { id, type, fields, notes, practice: type !== 'teams' && fake, auto: leaveSubmit === 'auto' };
+  return { id, type, fields, notes, practice: !['teams', 'mail'].includes(type) && fake, auto: leaveSubmit === 'auto' };
 }
 
 /** 버튼으로 바로 여는 빈 신청서. 회의실은 다음 정각부터 한 시간으로 채워 둔다. */
@@ -589,6 +643,7 @@ async function approve(id, fields) {
   const cfg = settings.get();
 
   if (job.type === 'teams') return sendTeams(id, fields, job.inbox);
+  if (job.type === 'mail') return sendMail(id, fields, job);
   if (job.type === 'room') {
     const f = checkRoom(fields);
     const line = `${when.formatDate(f.date)} ${f.start}~${f.end}`;
@@ -698,6 +753,7 @@ const api = {
     people = { at: 0, list: [] };
   },
   msPeople: () => msPeople(),
+  msContacts: () => msContacts(),
   /** 지금 바로 새 메시지를 확인한다. */
   msCheckNow: async () => {
     if (!(await msState()).account) throw Object.assign(new Error('Teams와 메일을 읽으려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.'), { login: true });
@@ -720,8 +776,11 @@ const api = {
     const item = inbox.get(String(id));
     if (!item) throw new Error('없는 메시지예요.');
     if (what === 'reply') {
-      if (item.kind !== 'teams') throw new Error('메일 답장은 아직 보낼 수 없어요. 초안을 복사해서 Outlook에서 보내 주세요.');
-      return openSlip('teams', { to: item.who, chatId: item.chatId, text: item.reply }, ['받은 메시지를 읽고 쓴 초안이에요. 보내기 전에 꼭 읽어 보세요.'], item.id);
+      const notes = item.reply ? ['받은 메시지를 읽고 쓴 초안이에요. 보내기 전에 꼭 읽어 보세요.'] : [];
+      if (item.kind === 'mail') {
+        return openSlip('mail', { to: item.who, address: item.address || '', subject: `RE: ${item.title}`, text: item.reply, reply: true }, notes, item.id, { reply: true });
+      }
+      return openSlip('teams', { to: item.who, chatId: item.chatId, text: item.reply }, notes, item.id);
     }
     if (what === 'room') {
       const m = item.meeting || {};
