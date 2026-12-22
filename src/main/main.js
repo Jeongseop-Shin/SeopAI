@@ -850,7 +850,8 @@ const api = {
     return meetState();
   },
   meetStart: (title, model) => {
-    const chosen = settings.save({ meetModel: model }).meetModel; // 다음에도 이 모델로
+    const chosen = ['base', 'large'].includes(model) ? model : 'base';
+    try { settings.save({ meetModel: chosen }); } catch { /* 다른 설정이 덜 채워져 있어도 회의는 시작한다. 다음에 기억만 못 한다 */ }
     const m = meetings.start({ title, model: chosen });
     awake = powerSaveBlocker.start('prevent-app-suspension'); // 회의 중에 PC가 잠들지 않게
     return m;
