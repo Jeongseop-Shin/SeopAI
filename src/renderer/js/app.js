@@ -54,6 +54,7 @@ function openPage(name) {
   if (name === 'home') scene.draw();
 }
 document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () => openPage(b.dataset.page); });
+document.querySelectorAll('[data-hotkey]').forEach((n) => { n.textContent = OS.hotkey; });
 
 // -------------------------------------------------------------------- 설정
 
@@ -160,8 +161,8 @@ $('ms-logout').onclick = async () => {
 $('test-remind').onclick = async () => {
   const out = await seop.testReminder().catch(() => 'off');
   $('remind-help').textContent = out === 'off'
-    ? '알림을 띄우지 못했어요. Windows 설정의 시스템 > 알림에서 SeopAI가 켜져 있는지 확인해 주세요.'
-    : '알림을 보냈어요. 화면에 안 보이면 Windows 설정의 시스템 > 알림에서 SeopAI를 켜고 방해 금지를 꺼 주세요.';
+    ? `알림을 띄우지 못했어요. ${OS.noteHelp}`
+    : `알림을 보냈어요. 화면에 안 보이면 ${OS.noteHelp}`;
 };
 $('settings-form').addEventListener('submit', async (event) => {
   event.preventDefault();

@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "dist": "node scripts/build-info.js && electron-builder --win portable --x64"
+    "dist": "node scripts/build-info.js && electron-builder --win portable --x64",
+    "dist:mac": "node scripts/build-info.js && electron-builder --mac dmg"
   },
   "engines": {
     "node": ">=22.12"
@@ -37,7 +38,18 @@
     },
     "asarUnpack": [
       "node_modules/sherpa-onnx-*/**"
-    ]
+    ],
+    "mac": {
+      "target": "dmg",
+      "icon": "assets/icon-mac.png",
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "회의를 받아 적으려고 마이크를 써요. 소리는 저장하지 않아요."
+      }
+    },
+    "dmg": {
+      "artifactName": "SeopAI-${version}-${arch}.dmg"
+    }
   },
   "dependencies": {
     "sherpa-onnx-node": "2.0.4"

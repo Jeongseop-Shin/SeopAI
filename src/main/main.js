@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
   app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage, powerMonitor, powerSaveBlocker, session, net,
+  systemPreferences,
 } = require('electron');
 
 const paths = require('./paths');
@@ -21,6 +22,7 @@ const { createGraph } = require('./ms/graph');
 const { createWatch } = require('./ms/watch');
 const { createEngine } = require('./meet/engine');
 const { createMeetings } = require('./meet/meetings');
+const { createAutostart } = require('./autostart');
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
@@ -33,7 +35,8 @@ if (!app.requestSingleInstanceLock()) {
 
 const APP_ID = 'SeopAI';
 const TOAST_ID = '{6B0E5C1D-3C0B-4E0A-9B57-5E0A1D7C2F41}'; // 알림을 눌렀을 때 Windows가 이 앱을 찾는 번호
-const HOTKEY = 'Control+Shift+Space';
+const MAC = process.platform === 'darwin';
+const HOTKEY = 'CommandOrControl+Shift+Space'; // Windows는 Ctrl, Mac은 Cmd
 const ICON = path.join(__dirname, '../../assets/icon.png');
 const TITLE_BAR = {
   light: { color: '#ffffff', symbolColor: '#1c2046' },
@@ -59,7 +62,8 @@ function createWindow() {
     autoHideMenuBar: true,
     // 하늘이 창 꼭대기까지 이어지도록 제목 줄을 없애고, 창 버튼만 남긴다.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { ...TITLE_BAR.light, height: 44 },
+    // Windows는 오른쪽 위에 창 버튼을 그려 주고, Mac은 왼쪽 위 신호등 버튼을 메뉴 위에 둔다
+    ...(MAC ? { trafficLightPosition: { x: 13, y: 15 } } : { titleBarOverlay: { ...TITLE_BAR.light, height: 44 } }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -118,6 +122,7 @@ app.whenReady().then(async () => {
   setInterval(() => { if (Date.now() - daou.tried >= (daou.login ? 30 : 5) * 60 * 1000) followDaou(); }, 60 * 1000);
 });
 app.on('second-instance', (_, argv) => { if (!argv.includes('--hidden')) show(); });
+app.on('activate', () => show()); // Mac: Dock 아이콘을 누르면 창을 연다
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); });
 
@@ -132,12 +137,11 @@ const LAUNCH = update.packaged
     const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
     return { path: exe, args: [], cwd: path.dirname(exe), icon: exe };
   })()
-  : { path: process.execPath, args: [`"${update.ROOT}"`], cwd: update.ROOT, icon: path.join(update.ROOT, 'assets/icon.ico') };
+  : { path: process.execPath, args: [update.ROOT], cwd: update.ROOT, icon: path.join(update.ROOT, 'assets/icon.ico') };
+const quoted = LAUNCH.args.map((a) => `"${a}"`); // Windows 바로 가기용
 
-/** PC를 켜면 트레이에서 조용히 시작한다. */
-function startWithPc(on) {
-  app.setLoginItemSettings({ openAtLogin: on, name: APP_ID, path: LAUNCH.path, args: [...LAUNCH.args, '--hidden'] });
-}
+/** PC를 켜면 트레이(Mac은 메뉴 막대)에서 조용히 시작한다. */
+const startWithPc = createAutostart({ app, launch: LAUNCH, name: APP_ID });
 
 /**
  * Windows는 시작 메뉴에 바로 가기가 있는 앱의 알림만 보여 준다. 설치 프로그램 없이 쓰는 앱이라 직접 만든다.
@@ -145,12 +149,12 @@ function startWithPc(on) {
  */
 function signIn() {
   // 예전 이름으로 등록한 자동 시작이 남아 있으면 두 번 켜진다. 이름을 바꾸기 전에 지운다.
-  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: LAUNCH.path, args: [...LAUNCH.args, '--hidden'] });
+  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: LAUNCH.path, args: [...quoted, '--hidden'] });
   app.setAppUserModelId(APP_ID);
   app.setToastActivatorCLSID(TOAST_ID);
   const file = path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/SeopAI.lnk');
   const link = {
-    target: LAUNCH.path, args: LAUNCH.args.join(' '), cwd: LAUNCH.cwd, description: 'SeopAI',
+    target: LAUNCH.path, args: quoted.join(' '), cwd: LAUNCH.cwd, description: 'SeopAI',
     icon: LAUNCH.icon, iconIndex: 0, appUserModelId: APP_ID, toastActivatorClsid: TOAST_ID,
   };
   let now = {};
@@ -161,7 +165,7 @@ function signIn() {
 // ------------------------------------------------------------------ 알림
 
 const showing = new Set(); // 참조를 놓으면 알림을 눌러도 반응하지 않는다
-/** Windows 알림을 띄운다. 닫을 때까지 남아 있는다. @returns 'shown' | 'balloon' | 'off' */
+/** PC 알림을 띄운다. Windows에서는 닫을 때까지 남아 있는다. @returns 'shown' | 'balloon' | 'off' */
 function notify({ title, body, open }) {
   // 알림을 못 띄우면 트레이 풍선으로라도 알린다
   const balloon = () => {
@@ -273,7 +277,7 @@ async function switchOver() {
 
 const msLogin = createLogin({
   file: paths.msLoginFile(),
-  // 다우오피스 로그인처럼 Windows 계정에 묶인 암호로 잠근다
+  // 다우오피스 로그인처럼 이 PC 계정에 묶인 암호(Windows는 DPAPI, Mac은 키체인)로 잠근다
   lock: {
     can: () => safeStorage.isAsyncEncryptionAvailable(),
     encrypt: (text) => safeStorage.encryptStringAsync(text),
@@ -757,7 +761,7 @@ const api = {
   setSlipDone: (id, done) => slips.setDone(String(id), done),
   removeSlip: (id) => slips.remove(String(id)),
   setLook: (look) => {
-    if (TITLE_BAR[look]) win.setTitleBarOverlay?.(TITLE_BAR[look]);
+    if (!MAC && TITLE_BAR[look]) win.setTitleBarOverlay?.(TITLE_BAR[look]); // Mac 신호등 버튼은 색을 바꾸지 않는다
   },
   saveSettings: (patch) => {
     const was = settings.get();
@@ -831,6 +835,14 @@ const api = {
   },
   copyText: (text) => { clipboard.writeText(String(text).slice(0, 20000)); },
   meetState: () => meetState(),
+  /** Mac은 마이크를 쓰기 전에 시스템에 허락을 받아야 한다. Windows는 늘 true. */
+  meetMic: async () => {
+    if (!MAC) return true;
+    const now = systemPreferences.getMediaAccessStatus('microphone');
+    if (now === 'granted') return true;
+    if (now === 'not-determined') return systemPreferences.askForMediaAccess('microphone');
+    return false;
+  },
   /** 한국어 음성 모델을 받는다. 처음 한 번. */
   meetModel: async () => {
     await engine.download((got, total) => tellMeet({ type: 'model', got, total }));

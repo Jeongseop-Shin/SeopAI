@@ -4,7 +4,7 @@
  *
  * 로그인은 PC의 기본 브라우저에서 한다. 앱은 비밀번호를 보지 않는다.
  * 브라우저가 로그인을 마치면 이 PC 안(localhost)으로 돌아오고, 그때 받은 출입증(토큰)만
- * Windows 계정에 묶인 암호로 잠가 파일 하나에 둔다.
+ * 이 PC 계정에 묶인 암호(Windows는 DPAPI, Mac은 키체인)로 잠가 파일 하나에 둔다.
  * 앱 등록에 비밀 키(클라이언트 암호)는 쓰지 않는다. 데스크톱 앱용 등록과 PKCE로 충분하다.
  */
 const fs = require('node:fs');
@@ -47,7 +47,7 @@ function page(res, status, text) {
   const safe = text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(`<!doctype html><meta charset="utf-8"><title>SeopAI</title>
-<body style="font:18px/1.6 'Malgun Gothic',sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#1c2046">
+<body style="font:18px/1.6 'Malgun Gothic','Apple SD Gothic Neo',sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#1c2046">
 <p style="max-width:520px;text-align:center">${safe}</p></body>`);
 }
 

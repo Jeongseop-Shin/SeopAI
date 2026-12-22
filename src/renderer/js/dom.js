@@ -3,6 +3,19 @@
 const $ = (id) => document.getElementById(id);
 const { WEEK, addDays, mondayOf, toMin } = when;
 
+/** Windows와 Mac에서 다르게 보여 줄 것들 */
+const MAC = seop.platform === 'darwin';
+document.documentElement.dataset.os = MAC ? 'mac' : 'win';
+const OS = {
+  hotkey: MAC ? '⌘+Shift+Space' : 'Ctrl+Shift+Space',
+  noteHelp: MAC
+    ? '시스템 설정 > 알림에서 SeopAI를 허용하고 집중 모드를 꺼 주세요. npm start로 켰으면 이름이 Electron으로 보여요.'
+    : 'Windows 설정의 시스템 > 알림에서 SeopAI를 켜고 방해 금지를 꺼 주세요.',
+  micHelp: MAC
+    ? '시스템 설정 > 개인정보 보호 및 보안 > 마이크에서 SeopAI를 켜 주세요. npm start로 켰으면 터미널을 켜야 해요.'
+    : 'Windows 설정 > 개인 정보 > 마이크에서 데스크톱 앱의 마이크 사용을 켜 주세요.',
+};
+
 /** 메인 프로세스에서 받아 온 값. 화면은 항상 이 값만 보고 그린다. */
 const S = { today: '', settings: {}, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], model: { running: false, list: [], current: '' } };
 

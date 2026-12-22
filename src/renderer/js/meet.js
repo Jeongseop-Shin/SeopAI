@@ -102,6 +102,7 @@ function onSound(chunk) {
 }
 
 async function micOn() {
+  if (!(await seop.meetMic())) throw Object.assign(new Error('mic'), { name: 'SystemDenied' }); // Mac은 시스템 허락이 먼저다
   const id = $('meet-mic').value;
   MEET.mic = await openMic(id, onSound);
   MEET.mic.track.addEventListener('ended', () => {
@@ -120,9 +121,10 @@ async function micOff() {
 }
 
 const micError = (err) => {
-  if (err?.name === 'NotAllowedError') return '마이크를 쓸 수 없어요. Windows 설정 > 개인 정보 > 마이크에서 데스크톱 앱의 마이크 사용을 켜 주세요.';
+  if (err?.name === 'NotAllowedError') return `마이크를 쓸 수 없어요. ${OS.micHelp}`;
   if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') return '마이크를 찾지 못했어요. 마이크가 꽂혀 있는지 확인하고 목록에서 다시 골라 주세요.';
   if (err?.name === 'NotReadableError') return '다른 프로그램이 마이크를 쓰고 있어요. Teams 통화 같은 걸 끄고 다시 해 주세요.';
+  if (err?.name === 'SystemDenied') return `마이크를 쓸 수 없어요. ${OS.micHelp}`;
   return `마이크를 열지 못했어요. ${err?.message || ''}`;
 };
 
@@ -134,7 +136,7 @@ async function fillMics() {
   const was = $('meet-mic').value || saved;
   const options = list.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications')
     .map((d, i) => el('option', { value: d.deviceId, textContent: d.label || `마이크 ${i + 1}` }));
-  $('meet-mic').replaceChildren(el('option', { value: '', textContent: 'Windows 기본 마이크' }), ...options);
+  $('meet-mic').replaceChildren(el('option', { value: '', textContent: '기본 마이크' }), ...options);
   if ([...$('meet-mic').options].some((o) => o.value === was)) $('meet-mic').value = was;
 }
 
