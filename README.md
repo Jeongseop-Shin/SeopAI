@@ -96,7 +96,16 @@ npm start
 
 ## 회의록
 
-처음 열면 한국어 음성 모델을 한 번 받아요 (GitHub, 약 420MB). 받은 파일이 원본과 같은지 지문(SHA-256)을 확인한 뒤 필요한 파일(약 130MB)만 꺼내 데이터 폴더의 `models`에 두고, 압축 파일은 지워요. 그 뒤에는 인터넷이 없어도 돼요.
+음성 인식 모델은 두 가지 중에서 골라요. 회의를 시작하는 화면에서 고르고, 모델마다 처음 한 번 받아요. 받은 파일은 원본과 같은지 지문(SHA-256)을 확인한 뒤에만 쓰고, 데이터 폴더의 `models`에 둬요. 그 뒤에는 인터넷이 없어도 돼요.
+
+| | 기본 모델 | 큰 모델 (174M) |
+|---|---|---|
+| 모델 | [sherpa-onnx-streaming-zipformer-korean-2024-06-16](https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16) | [icefall-asr-ko-streaming-zipformer-174m](https://huggingface.co/kangkyu/icefall-asr-ko-streaming-zipformer-174m) (chunk-32) |
+| 학습 | KsponSpeech 약 1,000시간 | KsponSpeech와 AI Hub 자유대화, 회의 음성 약 6,500시간 |
+| 받는 곳, 크기 | GitHub, 압축 파일 420MB (필요한 130MB만 꺼내고 압축 파일은 지워요) | Hugging Face, 160MB |
+| 글자가 나오는 때 | 바로 | 0.6초쯤 늦게 |
+
+받아 적은 회의마다 어느 모델로 받아 적었는지 남아서, 지난 회의 목록에서 견줘 볼 수 있어요.
 
 - 받아 적기는 CPU로 해요. 그래픽카드는 로컬 모델(정리, 묻기)이 써요.
 - 확정된 문장은 나오는 대로 데이터 폴더의 `meetings`에 저장해요. 앱이 중간에 꺼져도 거기까지는 남고, 다시 켜면 **끊긴 회의**로 보여서 이어서 정리할 수 있어요.

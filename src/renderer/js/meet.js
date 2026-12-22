@@ -10,6 +10,8 @@ const MEET = {
   level: 0,
   answers: [],
   confirmRemove: 0,
+  pick: '', // 고른 음성 모델
+  progress: {}, // 받는 중인 모델: 받은 비율
 };
 const CHUNK = 1600;
 const RATE = 16000;
@@ -146,9 +148,10 @@ async function loadMeet() {
   try {
     MEET.state = await seop.meetState();
   } catch (err) {
-    $('meet-setup-error').textContent = err.message;
+    $('meet-start-error').textContent = err.message;
     return;
   }
+  if (!MEET.state.models.some((m) => m.id === MEET.pick)) MEET.pick = MEET.state.chosen;
   const cur = MEET.state.current;
   if (cur) MEET.open = cur;
   else if (MEET.open?.live) MEET.open = null; // 다른 곳에서 끝났다
@@ -158,28 +161,62 @@ async function loadMeet() {
 function paintMeet() {
   const st = MEET.state;
   if (!st) return;
-  const setup = !st.model;
-  $('meet-setup').hidden = !setup;
-  $('meet-home').hidden = setup || Boolean(MEET.open);
-  $('meet-room').hidden = setup || !MEET.open;
-  $('meet-back').hidden = setup || !MEET.open || isLive();
-  $('page-meet').classList.toggle('in-room', !setup && Boolean(MEET.open));
+  $('meet-home').hidden = Boolean(MEET.open);
+  $('meet-room').hidden = !MEET.open;
+  $('meet-back').hidden = !MEET.open || isLive();
+  $('page-meet').classList.toggle('in-room', Boolean(MEET.open));
   $('meet-dot').hidden = !st.current && !isLive();
-  if (setup) return paintSetup();
   if (MEET.open) return paintRoom();
   fillMics();
+  paintModels();
   return paintList();
 }
 
-function paintSetup() {
+const modelOf = (id) => MEET.state?.models.find((m) => m.id === id);
+const modelName = (id) => modelOf(id)?.label || '';
+const mb = (bytes) => `${Math.round(bytes / 1e6)}MB`;
+const bar = (pct) => {
+  const i = el('i');
+  i.style.width = `${pct.toFixed(1)}%`;
+  return i;
+};
+
+/** 음성 인식 모델 고르기. 안 받은 모델을 고르면 시작 버튼이 모델 받기로 바뀐다. */
+function paintModels() {
   const st = MEET.state;
-  $('meet-size').textContent = `${Math.round(st.size / 1e6)}MB`;
-  $('meet-get').disabled = st.downloading;
-  $('meet-get').textContent = st.downloading ? '받는 중…' : '모델 받기';
-  if (!st.installed) {
-    $('meet-setup-error').textContent = '음성 인식 부품이 아직 설치되지 않았어요. SeopAI를 끄고 SeopAI 폴더에서 npm install을 한 번 한 뒤 다시 켜 주세요.';
-    $('meet-get').disabled = true;
+  $('meet-models').replaceChildren(...st.models.map((m) => {
+    const pct = MEET.progress[m.id];
+    const getting = m.downloading || pct != null;
+    const state = m.ready ? '받아 둠' : getting ? `받는 중 ${Math.floor(pct || 0)}%` : `처음 한 번 ${mb(m.size)} 받기`;
+    const input = el('input', { type: 'radio', name: 'meet-model', value: m.id, checked: m.id === MEET.pick });
+    input.onchange = () => { MEET.pick = m.id; paintModels(); };
+    return el('label', { className: `model-card${m.id === MEET.pick ? ' picked' : ''}${m.ready ? ' ready' : ''}` },
+      input,
+      el('span', { className: 'head' }, el('b', { textContent: m.label }), el('span', { className: 'state', textContent: state })),
+      el('small', { textContent: m.about }),
+      getting ? el('span', { className: 'meter wide' }, bar(pct || 0)) : null);
+  }));
+  const pick = modelOf(MEET.pick);
+  const getting = pick && (pick.downloading || MEET.progress[pick.id] != null);
+  $('meet-go-text').textContent = !pick ? '받아 적기 시작' : pick.ready ? '받아 적기 시작' : getting ? '모델 받는 중…' : `${pick.label} 받기 (${mb(pick.size)})`;
+  $('meet-go').classList.toggle('getting', Boolean(pick && !pick.ready));
+  $('meet-go').disabled = Boolean(getting) || !st.installed;
+  if (!st.installed) $('meet-start-error').textContent = '음성 인식 부품이 아직 설치되지 않았어요. SeopAI를 끄고 SeopAI 폴더에서 npm install을 한 번 한 뒤 다시 켜 주세요.';
+}
+
+/** 고른 모델을 받는다. 받는 동안 다른 모델로 바꿔도 계속 받는다. */
+async function getModel(id) {
+  $('meet-start-error').textContent = '';
+  MEET.progress[id] = 0;
+  paintModels();
+  try {
+    MEET.state = await seop.meetModel(id);
+    toast(`${modelName(id)}을 받았어요. 이제 받아 적을 수 있어요.`);
+  } catch (err) {
+    $('meet-start-error').textContent = err.message;
   }
+  delete MEET.progress[id];
+  if (!MEET.open) paintModels();
 }
 
 function paintList() {
@@ -189,7 +226,7 @@ function paintList() {
     const row = el('li', { className: `meet-item${cut ? ' cut' : ''}` },
       el('button', { type: 'button', className: 'open', onclick: () => openMeeting(m.id) },
         el('b', { textContent: m.title }),
-        el('span', { className: 'dim', textContent: [shortDate(m.date), m.seconds ? minutes(m.seconds) : '', `${m.count}문장`].filter(Boolean).join(', ') }),
+        el('span', { className: 'dim', textContent: [shortDate(m.date), m.seconds ? minutes(m.seconds) : '', `${m.count}문장`, modelName(m.model || 'base')].filter(Boolean).join(', ') }),
         cut ? el('span', { className: 'tag', textContent: '앱이 꺼져서 끊긴 회의' }) : null,
         m.notes?.summary?.[0] ? el('span', { className: 'first', textContent: m.notes.summary[0] }) : null));
     return row;
@@ -221,7 +258,7 @@ function paintRoom() {
   const m = MEET.open;
   paintBar();
   if (document.activeElement !== $('meet-name')) $('meet-name').value = m.title;
-  $('meet-when').textContent = isLive() ? `${longDate(m.date)}` : [longDate(m.date), m.seconds ? minutes(m.seconds) : ''].filter(Boolean).join(', ');
+  $('meet-when').textContent = [longDate(m.date), !isLive() && m.seconds ? minutes(m.seconds) : '', modelName(m.model || 'base')].filter(Boolean).join(', ');
   $('meet-lines').replaceChildren(...m.lines.map(lineNode));
   if (!isLive()) setPartial('');
   $('meet-quiet').textContent = m.lines.length || isLive() ? '' : '받아 적은 문장이 없어요.';
@@ -298,6 +335,11 @@ async function openMeeting(id) {
 
 async function startMeeting(event) {
   event.preventDefault();
+  const pick = modelOf(MEET.pick);
+  if (pick && !pick.ready) {
+    getModel(pick.id);
+    return;
+  }
   $('meet-start-error').textContent = '';
   $('meet-go').disabled = true;
   try {
@@ -309,7 +351,7 @@ async function startMeeting(event) {
       throw new Error(micError(err));
     }
     try {
-      MEET.open = await seop.meetStart($('meet-title').value);
+      MEET.open = await seop.meetStart($('meet-title').value, MEET.pick);
     } catch (err) {
       await micOff();
       throw err;
@@ -455,34 +497,17 @@ $('meet-ask').addEventListener('submit', async (event) => {
   a.wait = false;
   paintAnswers();
 });
-$('meet-get').onclick = async () => {
-  $('meet-setup-error').textContent = '';
-  $('meet-progress').hidden = false;
-  MEET.state.downloading = true;
-  paintSetup();
-  try {
-    MEET.state = await seop.meetModel();
-    $('meet-progress-text').textContent = '';
-    toast('음성 모델을 받았어요. 이제 회의를 받아 적을 수 있어요.');
-  } catch (err) {
-    MEET.state.downloading = false;
-    $('meet-setup-error').textContent = err.message;
-  }
-  $('meet-progress').hidden = true;
-  paintMeet();
-};
 navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!MEET.open) fillMics(); });
 
 seop.onMeet((e) => {
   if (e.type === 'model') {
-    const pct = e.total ? Math.min(100, (e.got / e.total) * 100) : 0;
-    $('meet-progress').hidden = false;
-    $('meet-progress-bar').style.width = `${pct.toFixed(1)}%`;
-    $('meet-progress-text').textContent = pct >= 100 ? '압축을 푸는 중…' : `${Math.round(e.got / 1e6)}MB / ${Math.round(e.total / 1e6)}MB`;
+    MEET.progress[e.model] = e.total ? Math.min(100, (e.got / e.total) * 100) : 0;
+    if (!MEET.open && MEET.state) paintModels();
     return;
   }
   const m = MEET.open;
-  const mine = m && e.live && m.id === e.live.id;
+  // 받아 적는 중인 회의에만 반영한다. 끝낸 뒤 늦게 도착한 알림이 회의를 되살리지 않게 한다.
+  const mine = Boolean(m?.live && e.live && m.id === e.live.id);
   if (mine) m.live = e.live;
   if (e.type === 'partial' && mine) {
     setPartial(e.text);

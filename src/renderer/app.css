@@ -574,18 +574,29 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .meter.wide { display: block; width: 100%; max-width: 420px; height: 8px; margin: 18px 0 6px; }
 .meter.wide i { background: var(--room); transition: width .25s; }
 
-.meet-setup { margin: 0 32px; padding: 22px 24px; max-width: 640px; border-radius: 14px; background: var(--paper); border: 1.5px solid var(--line); }
-.meet-setup h2 { font-size: 19px; font-weight: 820; margin-bottom: 8px; }
-.meet-setup p { color: var(--ink-2); }
-.meet-setup .go { margin-top: 14px; }
-.meet-setup .error { margin-top: 10px; }
 
 .meet-home { padding: 0 32px 40px; max-width: 860px; }
-.meet-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 12px 14px; padding: 20px 22px; border-radius: 14px; background: var(--paper); border: 1.5px solid var(--line); }
-.meet-start label { display: grid; gap: 4px; font-size: 13.5px; font-weight: 700; color: var(--ink-2); }
-.meet-start label input, .meet-start label select { height: 40px; color: var(--ink); font-size: 15px; font-weight: 500; }
-.meet-start .rec { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; }
+.meet-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 12px 14px; padding: 20px 22px; border-radius: 14px; background: var(--paper); border: 1.5px solid var(--line); }
+.meet-start > label { display: grid; gap: 4px; font-size: 13.5px; font-weight: 700; color: var(--ink-2); }
+.meet-start > label input, .meet-start > label select { height: 40px; color: var(--ink); font-size: 15px; font-weight: 500; }
+.meet-start .rec { grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 20px; }
 .meet-start .rec .rec-dot { margin: 0; background: #ff5a68; }
+.meet-start .rec.getting { background: var(--room); color: #fff; }
+.meet-start .rec.getting .rec-dot { display: none; }
+.models { grid-column: 1 / -1; margin: 4px 0 0; padding: 0; border: 0; min-width: 0; }
+.models legend { padding: 0; margin-bottom: 6px; font-size: 13.5px; font-weight: 700; color: var(--ink-2); }
+.models legend small { display: block; margin-top: 1px; font-weight: 500; }
+.model-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.model-card { position: relative; display: grid; gap: 3px; padding: 12px 14px 12px 40px; border-radius: 12px; border: 1.5px solid var(--line); cursor: pointer; transition: border-color .12s, background .12s; }
+.model-card:hover { border-color: var(--ink-2); }
+.model-card.picked { border-color: var(--go); background: var(--soft); }
+.model-card input[type=radio] { position: absolute; left: 14px; top: 15px; width: 16px; height: 16px; margin: 0; accent-color: var(--go); }
+.model-card .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.model-card b { font-size: 15.5px; font-weight: 780; color: var(--ink); }
+.model-card .state { font-size: 12.5px; font-weight: 700; color: var(--room); }
+.model-card.ready .state { color: var(--leave); }
+.model-card small { font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.model-card .meter.wide { margin: 6px 0 0; max-width: none; height: 6px; }
 .meet-start .notice, .meet-start .error { grid-column: 1 / -1; }
 .meet-start .notice { font-size: 14px; color: var(--ink-2); }
 .meet-past { margin: 28px 0 10px; }
@@ -647,6 +658,4 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 
 @media (max-width: 1240px) {
   .meet-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr); }
-  .meet-start { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .meet-start .rec { grid-column: 1 / -1; justify-self: start; }
 }

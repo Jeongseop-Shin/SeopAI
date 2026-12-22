@@ -7,7 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { createTranscriber, createEngine, MODEL } = require('../src/main/meet/engine');
+const { createTranscriber, createEngine, MODELS } = require('../src/main/meet/engine');
 const { createMeetings, pieces } = require('../src/main/meet/meetings');
 const { readMeeting, askMeeting } = require('../src/main/interpret');
 
@@ -62,9 +62,10 @@ function setupMeetings({ words = ['가'], summarize, answer } = {}) {
   let id = 0;
   let clock = Date.parse('2026-12-22T01:00:00Z');
   const calls = [];
+  const opened = [];
   const meetings = createMeetings({
     dir,
-    recognizer: () => fakeRecognizer(words),
+    recognizer: (model) => { opened.push(model); return { recognizer: fakeRecognizer(words), tail: 0.2 }; },
     summarize: summarize || (async (lines, opts) => {
       calls.push({ lines: lines.map((l) => l.text), before: opts.before });
       return { summary: [`${(opts.before?.summary.length || 0) + 1}번째 정리`], decisions: [], todos: [{ task: '보고서 쓰기', who: '', dueText: '', date: null, time: null }], next: '', engine: 'model' };
@@ -76,13 +77,15 @@ function setupMeetings({ words = ['가'], summarize, answer } = {}) {
     today: () => '2026-12-22',
   });
   const say = (n = 1) => { for (let i = 0; i < n; i += 1) { meetings.feed(LOUD()); meetings.feed(QUIET()); meetings.feed(QUIET()); meetings.feed(QUIET()); } };
-  return { dir, sent, calls, meetings, say };
+  return { dir, sent, calls, opened, meetings, say };
 }
 
 test('회의: 확정 문장은 바로 파일에 남고, 끝내면 정리해서 저장한다', async () => {
-  const { dir, sent, calls, meetings, say } = setupMeetings({ words: ['첫 문장', '둘째', '셋째', '넷째'] });
-  const m = meetings.start({ title: '' });
+  const { dir, sent, calls, opened, meetings, say } = setupMeetings({ words: ['첫 문장', '둘째', '셋째', '넷째'] });
+  const m = meetings.start({ title: '', model: 'large' });
   assert.equal(m.title, '12월 22일 회의');
+  assert.equal(m.model, 'large');
+  assert.deepEqual(opened, ['large']);
   assert.throws(() => meetings.start({ title: 'x' }), /이미/);
   assert.equal(meetings.busy(), true);
   say(2);
@@ -138,7 +141,7 @@ test('앱이 꺼져서 끝내지 못한 회의는 끊긴 회의가 되고, 다�
   meetings.start({ title: '끊길 회의' });
   say(2);
   // 앱이 꺼졌다가 켜진다: 같은 폴더로 새로 만든다
-  const fresh = createMeetings({ dir, recognizer: () => fakeRecognizer(['x']), summarize: async (lines) => ({ summary: [`${lines.length}문장 정리`], decisions: [], todos: [], next: '' }), answer: async () => '', send: () => {}, newId: () => 'n1', today: () => '2026-12-22' });
+  const fresh = createMeetings({ dir, recognizer: () => ({ recognizer: fakeRecognizer(['x']), tail: 0.8 }), summarize: async (lines) => ({ summary: [`${lines.length}문장 정리`], decisions: [], todos: [], next: '' }), answer: async () => '', send: () => {}, newId: () => 'n1', today: () => '2026-12-22' });
   fresh.recover();
   assert.equal(fresh.list()[0].status, 'cut');
   const m = await fresh.redo('m1');
@@ -240,47 +243,82 @@ test('기록에서 묻기: 모델이 없으면 알려 준다', async () => {
 
 // ---------------------------------------------------------------- 모델 받기
 
-function serve(body) {
+function serve(files) {
+  const hits = [];
   return new Promise((ok) => {
     const srv = http.createServer((req, res) => {
+      hits.push(req.url);
+      const body = files[req.url];
+      if (!body) { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'content-length': body.length });
       res.end(body);
-    }).listen(0, '127.0.0.1', () => ok(srv));
+    }).listen(0, '127.0.0.1', () => ok({ srv, hits, base: `http://127.0.0.1:${srv.address().port}` }));
     srv.unref();
   });
 }
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const NAMES = { encoder: 'enc.onnx', decoder: 'dec.onnx', joiner: 'join.onnx', tokens: 'tokens.txt' };
 
-test('모델 받기: 지문이 맞을 때만 쓰고, 필요한 파일만 꺼낸다', async (t) => {
+test('모델 받기 (압축 파일): 지문이 맞을 때만 쓰고, 필요한 파일만 꺼낸다', async () => {
   const src = tmp();
-  const inner = path.join(src, MODEL.name);
+  const inner = path.join(src, 'fake-model');
   fs.mkdirSync(inner);
-  for (const f of [...Object.values(MODEL.files), 'encoder-epoch-99-avg-1.onnx', 'README.md']) fs.writeFileSync(path.join(inner, f), `fake ${f}`);
+  for (const f of [...Object.values(NAMES), 'enc-fp32.onnx', 'README.md']) fs.writeFileSync(path.join(inner, f), `fake ${f}`);
   const tarball = path.join(src, 'm.tar.bz2');
-  execFileSync('tar', ['-cjf', tarball, '-C', src, MODEL.name]);
+  execFileSync('tar', ['-cjf', tarball, '-C', src, 'fake-model']);
   const body = fs.readFileSync(tarball);
-  const srv = await serve(body);
-  const url = `http://127.0.0.1:${srv.address().port}/m.tar.bz2`;
-  t.after(() => { delete process.env.SEOPAI_MEET_MODEL_URL; delete process.env.SEOPAI_MEET_MODEL_SHA; });
-  process.env.SEOPAI_MEET_MODEL_URL = url;
+  const { base } = await serve({ '/m.tar.bz2': body });
+  const files = Object.fromEntries(Object.entries(NAMES).map(([k, name]) => [k, { name }]));
+  const model = (hash) => ({ base: { id: 'base', label: '기본 모델', dir: 'fake-model', archive: { url: `${base}/m.tar.bz2`, sha256: hash, size: body.length }, files, tail: 0.8 } });
 
-  // 지문이 다르면 쓰지 않는다
-  process.env.SEOPAI_MEET_MODEL_SHA = '0'.repeat(64);
-  const bad = createEngine({ dir: tmp() });
-  await assert.rejects(bad.download(), /원본과 달라서/);
-  assert.equal(bad.ready(), false);
+  const bad = createEngine({ dir: tmp(), models: model('0'.repeat(64)) });
+  await assert.rejects(bad.download('base'), /원본과 달라서/);
+  assert.equal(bad.ready('base'), false);
 
-  process.env.SEOPAI_MEET_MODEL_SHA = crypto.createHash('sha256').update(body).digest('hex');
   const dir = tmp();
-  const engine = createEngine({ dir });
+  const engine = createEngine({ dir, models: model(sha(body)) });
   const seen = [];
-  const one = engine.download((got, total) => seen.push([got, total]));
-  assert.equal(engine.downloading(), true);
-  assert.equal(engine.download(), one); // 두 번 눌러도 한 번만 받는다
+  const one = engine.download('base', (got, total) => seen.push([got, total]));
+  assert.equal(engine.downloading('base'), true);
+  assert.equal(engine.download('base'), one); // 두 번 눌러도 한 번만 받는다
   await one;
-  assert.equal(engine.ready(), true);
-  assert.equal(engine.downloading(), false);
+  assert.equal(engine.ready('base'), true);
+  assert.equal(engine.downloading('base'), false);
   assert.deepEqual(seen.at(-1), [body.length, body.length]);
-  const kept = fs.readdirSync(path.join(dir, MODEL.name)).sort();
-  assert.deepEqual(kept, Object.values(MODEL.files).sort()); // 큰 원본 모델과 나머지는 꺼내지 않는다
-  assert.deepEqual(fs.readdirSync(dir), [MODEL.name]); // 받은 압축 파일은 지운다
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'fake-model')).sort(), Object.values(NAMES).sort()); // 나머지는 꺼내지 않는다
+  assert.deepEqual(fs.readdirSync(dir), ['fake-model']); // 받은 압축 파일은 지운다
+  assert.deepEqual(engine.list().map((m) => [m.id, m.ready, m.size]), [['base', true, body.length]]);
+});
+
+test('모델 받기 (파일 하나씩): 파일마다 지문을 확인하고, 받다 만 것은 나머지만 받는다', async () => {
+  const bodies = Object.fromEntries(Object.entries(NAMES).map(([k, name]) => [k, Buffer.from(`${k} 내용 ${name}`.repeat(50))]));
+  const { base, hits } = await serve(Object.fromEntries(Object.entries(NAMES).map(([k, name]) => [`/${name}`, bodies[k]])));
+  const files = (broken) => Object.fromEntries(Object.entries(NAMES).map(([k, name]) => [k, { name, url: `${base}/${name}`, sha256: k === broken ? 'f'.repeat(64) : sha(bodies[k]), size: bodies[k].length }]));
+  const dir = tmp();
+  const large = (broken) => ({ large: { id: 'large', label: '큰 모델', dir: 'big', files: files(broken), tail: 1.3 } });
+
+  // 세 번째 파일이 원본과 다르면 거기서 멈춘다. 앞의 두 파일은 남는다
+  await assert.rejects(createEngine({ dir, models: large('joiner') }).download('large'), /원본과 달라서/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'big')).sort(), ['dec.onnx', 'enc.onnx']); // .part도 남기지 않는다
+
+  hits.length = 0;
+  const engine = createEngine({ dir, models: large() });
+  await engine.download('large');
+  assert.equal(engine.ready('large'), true);
+  assert.deepEqual(hits, ['/join.onnx', '/tokens.txt']); // 받아 둔 건 다시 받지 않는다
+  assert.equal(engine.label('large'), '큰 모델');
+  assert.throws(() => engine.create('nope'), /없는 음성 모델/);
+});
+
+test('두 모델 다 지문과 크기가 적혀 있고, 내려받는 곳은 https다', () => {
+  for (const m of Object.values(MODELS)) {
+    const fetched = m.archive ? [m.archive] : Object.values(m.files);
+    for (const f of fetched) {
+      assert.match(f.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(f.size > 0);
+      assert.match(f.url, /^https:\/\//);
+    }
+    assert.deepEqual(Object.keys(m.files).sort(), ['decoder', 'encoder', 'joiner', 'tokens']);
+  }
+  assert.match(MODELS.large.files.encoder.url, /\/resolve\/[0-9a-f]{40}\//); // 바뀌지 않게 커밋을 못 박는다
 });

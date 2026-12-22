@@ -48,3 +48,9 @@ test('Microsoft 앱 등록 ID는 모양을 확인한다', () => {
   assert.throws(() => settings.save({ msTenant: 'abc' }), /테넌트/);
   assert.equal(settings.save({ msTenant: '', msClient: '' }).msTenant, '');
 });
+
+test('회의록 음성 모델은 둘 중 하나만', () => {
+  assert.equal(settings.get().meetModel, 'base');
+  assert.equal(settings.save({ meetModel: 'large' }).meetModel, 'large');
+  assert.equal(settings.save({ meetModel: '../../x' }).meetModel, 'base');
+});

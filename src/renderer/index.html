@@ -115,20 +115,15 @@
         <button type="button" class="plain" id="meet-back" hidden>지난 회의 목록</button>
       </header>
 
-      <div class="meet-setup" id="meet-setup" hidden>
-        <h2>한국어 음성 모델을 한 번 받아야 해요</h2>
-        <p>말을 글자로 바꾸는 일은 이 PC 안에서만 해요. 모델은 약 <span id="meet-size">420MB</span>이고, 받은 뒤에는 인터넷이 없어도 돼요.</p>
-        <div class="meter wide" id="meet-progress" hidden><i id="meet-progress-bar"></i></div>
-        <p class="dim" id="meet-progress-text" role="status"></p>
-        <button type="button" class="go" id="meet-get">모델 받기</button>
-        <p class="error" id="meet-setup-error"></p>
-      </div>
-
       <div class="meet-home" id="meet-home" hidden>
         <form class="meet-start" id="meet-start">
           <label class="title">회의 이름 <input type="text" id="meet-title" maxlength="80" placeholder="비우면 날짜로 적어요"></label>
           <label class="mic">마이크 <select id="meet-mic"></select></label>
-          <button type="submit" class="go rec" id="meet-go"><i class="rec-dot"></i>받아 적기 시작</button>
+          <fieldset class="models">
+            <legend>음성 인식 모델 <small>말을 글자로 바꾸는 일은 이 PC 안에서만 해요. 모델마다 처음 한 번 받아요.</small></legend>
+            <div class="model-cards" id="meet-models"></div>
+          </fieldset>
+          <button type="submit" class="go rec" id="meet-go"><i class="rec-dot"></i><span id="meet-go-text">받아 적기 시작</span></button>
           <p class="notice">시작하기 전에 참석자에게 받아 적는다고 알려 주세요. 소리는 저장하지 않고, 글자만 이 PC에 남아요.</p>
           <p class="error" id="meet-start-error"></p>
         </form>

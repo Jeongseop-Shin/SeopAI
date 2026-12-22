@@ -27,7 +27,7 @@ function writeJson(file, data) {
 const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
-  remind: 10, msTenant: '', msClient: '', msWatch: true,
+  remind: 10, msTenant: '', msClient: '', msWatch: true, meetModel: 'base',
 };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -74,6 +74,7 @@ const settings = {
     if ('msTenant' in patch) next.msTenant = cleanId(patch.msTenant, '디렉터리(테넌트) ID', true);
     if ('msClient' in patch) next.msClient = cleanId(patch.msClient, '애플리케이션(클라이언트) ID');
     if ('msWatch' in patch) next.msWatch = Boolean(patch.msWatch);
+    if ('meetModel' in patch) next.meetModel = ['base', 'large'].includes(patch.meetModel) ? patch.meetModel : DEFAULTS.meetModel;
     if ('remind' in patch) next.remind = [0, 5, 10, 15, 30].includes(Number(patch.remind)) ? Number(patch.remind) : DEFAULTS.remind;
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     // auto: 도장을 찍으면 결재요청까지, me: 결재요청은 사람이

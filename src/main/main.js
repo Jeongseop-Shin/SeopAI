@@ -698,7 +698,7 @@ const engine = createEngine({ dir: paths.modelsDir(), get: (url, opts) => net.fe
 const tellMeet = (event) => { if (win && !win.isDestroyed()) win.webContents.send('meet', event); };
 const meetings = createMeetings({
   dir: paths.meetingsDir(),
-  recognizer: () => engine.create(),
+  recognizer: (model) => engine.create(model),
   summarize: async (lines, { before, all, base }) => readMeeting(lines, { base, before, all, ask: await asker() }),
   answer: async (question, lines) => askMeeting(question, lines, { ask: await asker() }),
   send: tellMeet,
@@ -707,7 +707,7 @@ const meetings = createMeetings({
 });
 let awake = null;
 const meetState = () => ({
-  model: engine.ready(), installed: engine.installed(), downloading: engine.downloading(), size: engine.size(),
+  models: engine.list(), chosen: settings.get().meetModel, installed: engine.installed(),
   current: meetings.current(), list: meetings.list(),
 });
 // 소리는 invoke가 아니라 send로 받는다. 0.1초마다 오기 때문에 답을 기다리지 않는다.
@@ -843,13 +843,15 @@ const api = {
     if (now === 'not-determined') return systemPreferences.askForMediaAccess('microphone');
     return false;
   },
-  /** 한국어 음성 모델을 받는다. 처음 한 번. */
-  meetModel: async () => {
-    await engine.download((got, total) => tellMeet({ type: 'model', got, total }));
+  /** 한국어 음성 모델을 받는다. 모델마다 처음 한 번. */
+  meetModel: async (id) => {
+    const model = String(id);
+    await engine.download(model, (got, total) => tellMeet({ type: 'model', model, got, total }));
     return meetState();
   },
-  meetStart: (title) => {
-    const m = meetings.start({ title });
+  meetStart: (title, model) => {
+    const chosen = settings.save({ meetModel: model }).meetModel; // 다음에도 이 모델로
+    const m = meetings.start({ title, model: chosen });
     awake = powerSaveBlocker.start('prevent-app-suspension'); // 회의 중에 PC가 잠들지 않게
     return m;
   },

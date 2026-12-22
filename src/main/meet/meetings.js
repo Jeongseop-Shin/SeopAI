@@ -28,7 +28,7 @@ function pieces(lines) {
 
 /**
  * @param dir 회의 파일을 둘 폴더
- * @param recognizer () => 인식기 (엔진의 create)
+ * @param recognizer (model) => { recognizer, tail } (엔진의 create)
  * @param summarize (lines, { before, all, base }) => 정리
  * @param answer (question, lines) => 답
  * @param send (event) 화면에 알린다
@@ -88,9 +88,10 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
     current: () => (live ? { ...live.m, live: brief() } : null),
 
     /** 받아 적기 시작 */
-    start({ title }) {
+    start({ title, model = 'base' }) {
       if (live) throw new Error('이미 받아 적고 있어요.');
-      const tx = createTranscriber(recognizer(), {
+      const made = recognizer(model);
+      const tx = createTranscriber(made.recognizer, {
         partial: (text) => tell('partial', { text }),
         line: (l) => {
           if (!live) return;
@@ -98,7 +99,7 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
           write(live.m); // 꺼져도 남게 바로 적는다
           tell('line', { line: l });
         },
-      });
+      }, { tail: made.tail });
       const m = {
         id: newId(),
         title: String(title || '').trim().slice(0, 80) || `${today().slice(5).replace('-', '월 ')}일 회의`,
@@ -107,6 +108,7 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
         endedAt: null,
         seconds: 0,
         status: 'live',
+        model, // 어느 음성 모델로 받아 적었는지. 두 모델을 견줘 볼 때 쓴다
         lines: [],
         notes: null,
       };
