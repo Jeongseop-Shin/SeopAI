@@ -50,6 +50,7 @@ function openPage(name) {
   if (name === 'settings') fillSettings();
   else paint();
   if (name === 'slips' || name === 'calendar') seop.follow();
+  if (name === 'meet') loadMeet();
   if (name === 'home') scene.draw();
 }
 document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () => openPage(b.dataset.page); });

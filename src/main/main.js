@@ -2,7 +2,7 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
-  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage, powerMonitor,
+  app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage, powerMonitor, powerSaveBlocker, session, net,
 } = require('electron');
 
 const paths = require('./paths');
@@ -11,7 +11,7 @@ const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
 const { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
-const { readCommand, readMessage, readTodo, readIncoming } = require('./interpret');
+const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
@@ -19,6 +19,8 @@ const update = require('./update');
 const { createLogin } = require('./ms/login');
 const { createGraph } = require('./ms/graph');
 const { createWatch } = require('./ms/watch');
+const { createEngine } = require('./meet/engine');
+const { createMeetings } = require('./meet/meetings');
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
@@ -65,6 +67,12 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  // 마이크는 회의록 화면에만 준다. 카메라나 화면 녹화는 주지 않는다.
+  const ours = (wc) => wc === win?.webContents;
+  session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) => {
+    done(permission === 'media' && ours(wc) && (details.mediaTypes || []).length > 0 && details.mediaTypes.every((t) => t === 'audio'));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && ours(wc));
   // 앱 화면은 우리 파일만 보여 준다. 붙여넣은 글의 링크로 화면이 바뀌지 않게 한다.
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -99,6 +107,7 @@ app.whenReady().then(async () => {
   tray.on('click', toggle);
   globalShortcut.register(HOTKEY, toggle);
   if (settings.get().openAtLogin) startWithPc(true); // 폴더를 옮겼어도 맞는 곳을 가리키게 한다
+  meetings.recover(); // 지난번에 꺼지면서 끝내지 못한 회의
   win.webContents.once('did-finish-load', async () => { await lookForUpdate({ starting: true }); followDaou(); syncWatch(); });
   // 자리로 돌아오면 1분을 기다리지 않고 바로 확인한다
   for (const e of ['unlock-screen', 'resume', 'user-did-become-active']) powerMonitor.on(e, () => watch.wake());
@@ -238,7 +247,7 @@ const daouState = () => ({ slips: slips.list(), outside: fetched(), daou });
 let found = null; // 아직 바꾸지 않은 새 버전
 let lookedAt = 0;
 /** 지금 다시 시작해도 잃을 것이 없는지 */
-const nothingToLose = async () => !pending.size && !following && !live.isBusy() && watch.idle() && BrowserWindow.getAllWindows().length === 1
+const nothingToLose = async () => !pending.size && !following && !live.isBusy() && watch.idle() && !meetings.busy() && BrowserWindow.getAllWindows().length === 1
   && win.webContents.executeJavaScript('isIdle()').catch(() => false);
 
 /** 새 버전을 찾아본다. 켜자마자거나 창을 숨겨 둔 동안에는 알아서 바꾸고, 쓰는 중이면 버튼만 보여 준다. */
@@ -679,6 +688,35 @@ async function approve(id, fields) {
   return { text };
 }
 
+// ------------------------------------------------------------------ 회의록
+
+const engine = createEngine({ dir: paths.modelsDir(), get: (url, opts) => net.fetch(url, opts) });
+const tellMeet = (event) => { if (win && !win.isDestroyed()) win.webContents.send('meet', event); };
+const meetings = createMeetings({
+  dir: paths.meetingsDir(),
+  recognizer: () => engine.create(),
+  summarize: async (lines, { before, all, base }) => readMeeting(lines, { base, before, all, ask: await asker() }),
+  answer: async (question, lines) => askMeeting(question, lines, { ask: await asker() }),
+  send: tellMeet,
+  newId: () => randomUUID(),
+  today: () => when.today(),
+});
+let awake = null;
+const meetState = () => ({
+  model: engine.ready(), installed: engine.installed(), downloading: engine.downloading(), size: engine.size(),
+  current: meetings.current(), list: meetings.list(),
+});
+// 소리는 invoke가 아니라 send로 받는다. 0.1초마다 오기 때문에 답을 기다리지 않는다.
+ipcMain.on('meet-audio', (event, chunk) => {
+  if (event.senderFrame !== win?.webContents.mainFrame) return;
+  if (!(chunk instanceof Float32Array) || chunk.length > 16000) return;
+  try {
+    meetings.feed(chunk);
+  } catch (err) {
+    tellMeet({ type: 'error', message: `받아 적다가 문제가 생겼어요. ${err.message}` });
+  }
+});
+
 // 화면에서 부를 수 있는 일은 아래가 전부다.
 const api = {
   state: async () => ({
@@ -791,7 +829,45 @@ const api = {
     }
     throw new Error('없는 신청서예요.');
   },
-  copyText: (text) => { clipboard.writeText(String(text).slice(0, 10000)); },
+  copyText: (text) => { clipboard.writeText(String(text).slice(0, 20000)); },
+  meetState: () => meetState(),
+  /** 한국어 음성 모델을 받는다. 처음 한 번. */
+  meetModel: async () => {
+    await engine.download((got, total) => tellMeet({ type: 'model', got, total }));
+    return meetState();
+  },
+  meetStart: (title) => {
+    const m = meetings.start({ title });
+    awake = powerSaveBlocker.start('prevent-app-suspension'); // 회의 중에 PC가 잠들지 않게
+    return m;
+  },
+  meetPause: (on) => meetings.pause(on),
+  meetStop: async () => {
+    try {
+      return await meetings.stop();
+    } finally {
+      if (awake !== null && powerSaveBlocker.isStarted(awake)) powerSaveBlocker.stop(awake);
+      awake = null;
+    }
+  },
+  meetRoll: () => meetings.roll(),
+  meetAsk: (id, question) => {
+    if (!String(question || '').trim()) throw new Error('물어볼 말을 적어 주세요.');
+    return meetings.ask(id ? String(id) : '', String(question));
+  },
+  meetGet: (id) => meetings.get(String(id)),
+  meetRedo: (id) => meetings.redo(String(id)),
+  meetRename: (id, title) => meetings.rename(String(id), title),
+  meetRemove: (id) => { meetings.remove(String(id)); return meetings.list(); },
+  /** 회의록에서 고른 할 일을 넣는다. */
+  meetTodos: (id, picks) => {
+    const m = meetings.get(String(id));
+    if (!m?.notes) throw new Error('정리된 할 일이 없어요.');
+    const chosen = (Array.isArray(picks) ? picks : []).map(Number).filter((n) => m.notes.todos[n]).map((n) => m.notes.todos[n]);
+    const list = todos.add(chosen.map((t) => ({ ...t, task: (t.who ? `${t.task} (${t.who})` : t.task).slice(0, 200) })));
+    meetings.marked(m.id, chosen.map((t) => t.task));
+    return { todos: list, meeting: meetings.get(m.id) };
+  },
   logoutDaou: async () => {
     await following;
     await live.logout(settings.get().daouUrl, paths.loginFile());

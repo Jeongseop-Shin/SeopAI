@@ -34,6 +34,12 @@
     },
     "portable": {
       "artifactName": "SeopAI-${version}.exe"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**"
+    ]
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.4"
   }
 }

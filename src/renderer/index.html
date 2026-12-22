@@ -14,6 +14,7 @@
     <button type="button" data-page="calendar">달력</button>
     <button type="button" data-page="slips">신청함</button>
     <button type="button" data-page="inbox">받은함<i class="badge" id="inbox-badge" hidden></i></button>
+    <button type="button" data-page="meet">회의록<i class="rec-dot" id="meet-dot" title="받아 적는 중" hidden></i></button>
     <span class="grow"></span>
     <button type="button" class="fresh" id="update" hidden>새 버전<small>다시 시작</small></button>
     <button type="button" data-page="settings">설정</button>
@@ -105,6 +106,77 @@
         <summary>다 본 것 <span id="inbox-old-count"></span></summary>
         <div id="inbox-done"></div>
       </details>
+    </section>
+
+    <section class="page meet" id="page-meet" hidden>
+      <header class="page-head">
+        <h1>회의록</h1>
+        <span class="grow"></span>
+        <button type="button" class="plain" id="meet-back" hidden>지난 회의 목록</button>
+      </header>
+
+      <div class="meet-setup" id="meet-setup" hidden>
+        <h2>한국어 음성 모델을 한 번 받아야 해요</h2>
+        <p>말을 글자로 바꾸는 일은 이 PC 안에서만 해요. 모델은 약 <span id="meet-size">420MB</span>이고, 받은 뒤에는 인터넷이 없어도 돼요.</p>
+        <div class="meter wide" id="meet-progress" hidden><i id="meet-progress-bar"></i></div>
+        <p class="dim" id="meet-progress-text" role="status"></p>
+        <button type="button" class="go" id="meet-get">모델 받기</button>
+        <p class="error" id="meet-setup-error"></p>
+      </div>
+
+      <div class="meet-home" id="meet-home" hidden>
+        <form class="meet-start" id="meet-start">
+          <label class="title">회의 이름 <input type="text" id="meet-title" maxlength="80" placeholder="비우면 날짜로 적어요"></label>
+          <label class="mic">마이크 <select id="meet-mic"></select></label>
+          <button type="submit" class="go rec" id="meet-go"><i class="rec-dot"></i>받아 적기 시작</button>
+          <p class="notice">시작하기 전에 참석자에게 받아 적는다고 알려 주세요. 소리는 저장하지 않고, 글자만 이 PC에 남아요.</p>
+          <p class="error" id="meet-start-error"></p>
+        </form>
+        <h2 class="meet-past">지난 회의</h2>
+        <ul id="meet-list"></ul>
+      </div>
+
+      <div class="meet-room" id="meet-room" hidden>
+        <div class="meet-bar" id="meet-bar" hidden>
+          <span class="rec-state" id="meet-rec"><i class="rec-dot"></i><b id="meet-clock">00:00</b></span>
+          <span class="meter" title="마이크 소리 크기"><i id="meet-level"></i></span>
+          <span class="bar-text" id="meet-bar-text" role="status"></span>
+          <button type="button" class="plain" id="meet-pause">일시정지</button>
+          <button type="button" class="go" id="meet-stop">끝내기</button>
+        </div>
+        <div class="meet-cols">
+          <section class="meet-log" id="meet-log" aria-label="받아 적은 말">
+            <header>
+              <input type="text" class="meet-name" id="meet-name" maxlength="80" aria-label="회의 이름">
+              <span class="dim" id="meet-when"></span>
+            </header>
+            <ol class="lines" id="meet-lines"></ol>
+            <p class="partial" id="meet-partial" aria-live="off"></p>
+            <p class="empty" id="meet-quiet"></p>
+          </section>
+          <aside class="meet-side">
+            <header>
+              <h2>정리</h2>
+              <span class="dim" id="meet-notes-at"></span>
+              <span class="grow"></span>
+              <button type="button" class="plain" id="meet-roll">지금 정리</button>
+            </header>
+            <div class="meet-notes" id="meet-notes"></div>
+            <form class="meet-ask" id="meet-ask">
+              <input type="text" id="meet-q" maxlength="300" placeholder="기록에서 물어보기: 마감이 언제라고 했지?" aria-label="기록에서 물어보기">
+              <button type="submit" class="plain" id="meet-ask-go">묻기</button>
+            </form>
+            <ul class="answers" id="meet-answers"></ul>
+            <footer id="meet-tools">
+              <button type="button" class="plain" id="meet-copy">회의록 복사</button>
+              <button type="button" class="plain" id="meet-redo">처음부터 다시 정리</button>
+              <span class="grow"></span>
+              <button type="button" class="plain bad" id="meet-remove">지우기</button>
+            </footer>
+            <p class="error" id="meet-error"></p>
+          </aside>
+        </div>
+      </div>
     </section>
 
     <section class="page settings" id="page-settings" hidden>
@@ -265,6 +337,7 @@
   <script src="js/due.js"></script>
   <script src="js/slips.js"></script>
   <script src="js/inbox.js"></script>
+  <script src="js/meet.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/app.js"></script>
 </body>

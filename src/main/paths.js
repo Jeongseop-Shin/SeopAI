@@ -23,4 +23,6 @@ module.exports = {
   msLoginFile: () => path.join(home(), 'ms-login.bin'),
   msFile: () => path.join(home(), 'ms.json'),
   inboxFile: () => path.join(home(), 'inbox.json'),
+  meetingsDir: () => path.join(home(), 'meetings'),
+  modelsDir: () => path.join(home(), 'models'),
 };
