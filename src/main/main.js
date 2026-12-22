@@ -104,10 +104,7 @@ app.whenReady().then(async () => {
   createWindow();
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip('SeopAI');
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '열기', click: show },
-    { label: '종료', click: () => app.quit() },
-  ]));
+  trayMenu();
   tray.on('click', toggle);
   globalShortcut.register(HOTKEY, toggle);
   if (settings.get().openAtLogin) startWithPc(true); // 폴더를 옮겼어도 맞는 곳을 가리키게 한다
@@ -695,7 +692,33 @@ async function approve(id, fields) {
 // ------------------------------------------------------------------ 회의록
 
 const engine = createEngine({ dir: paths.modelsDir(), get: (url, opts) => net.fetch(url, opts) });
-const tellMeet = (event) => { if (win && !win.isDestroyed()) win.webContents.send('meet', event); };
+const tellMeet = (event) => {
+  if (win && !win.isDestroyed()) win.webContents.send('meet', event);
+  trayMenu();
+};
+
+/**
+ * 트레이(Mac은 메뉴 막대) 메뉴. 받아 적는 중이면 SeopAI 창으로 가지 않고도 바로 멈출 수 있게 맨 위에 둔다.
+ * 발표 화면을 띄워 둔 채로 남에게 보이면 안 되는 얘기가 나올 때 쓴다.
+ */
+let trayKey = null; // 메뉴가 바뀔 때만 다시 만든다
+function trayMenu() {
+  if (!tray) return;
+  const cur = meetings.current()?.live;
+  const key = cur ? `${cur.paused}:${cur.stopping}` : '';
+  if (key === trayKey) return;
+  trayKey = key;
+  const meet = cur && !cur.stopping ? [
+    { label: cur.paused ? '회의록 이어서 받아 적기' : '회의록 일시정지', click: () => meetings.pause(!cur.paused) },
+    { type: 'separator' },
+  ] : [];
+  tray.setContextMenu(Menu.buildFromTemplate([
+    ...meet,
+    { label: '열기', click: show },
+    { label: '종료', click: () => app.quit() },
+  ]));
+  tray.setToolTip(cur ? `SeopAI: 회의록 ${cur.paused ? '일시정지' : '받아 적는 중'}` : 'SeopAI');
+}
 const meetings = createMeetings({
   dir: paths.meetingsDir(),
   recognizer: (model) => engine.create(model),
@@ -871,6 +894,7 @@ const api = {
     return meetings.ask(id ? String(id) : '', String(question));
   },
   meetGet: (id) => meetings.get(String(id)),
+  meetRemoveLine: (id, index, text) => meetings.removeLine(String(id), index, text),
   meetRedo: (id) => meetings.redo(String(id)),
   meetRename: (id, title) => meetings.rename(String(id), title),
   meetRemove: (id) => { meetings.remove(String(id)); return meetings.list(); },

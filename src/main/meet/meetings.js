@@ -53,8 +53,17 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
       .sort((a, b) => b.startedAt - a.startedAt);
   }
 
-  const brief = () => (live ? { id: live.m.id, paused: live.paused, seconds: live.tx.seconds(), rolling: Boolean(live.rolling), stopping: Boolean(live.stopping) } : null);
+  const brief = () => (live ? {
+    id: live.m.id, paused: live.paused, seconds: live.tx.seconds(), rolling: Boolean(live.rolling), stopping: Boolean(live.stopping), dirty: Boolean(live.dirty),
+  } : null);
   const tell = (type, more = {}) => send({ type, live: brief(), ...more });
+
+  /** 처음부터 정리한다. 길면 앞에서부터 나눠서 이어 붙인다. */
+  async function fresh(m) {
+    let notes = null;
+    for (const piece of pieces(m.lines)) notes = await summarize(piece, { before: notes, all: m.lines, base: m.date });
+    return { ...notes, at: now(), added: m.notes?.added || [] }; // 새 정리에는 stale이 없다
+  }
 
   /** 지금까지를 정리한다. 회의 중에는 새 문장만 더하고, 다른 회의로 바뀌었으면 결과를 버린다. */
   async function roll(final = false) {
@@ -126,10 +135,36 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
     },
 
     pause(on) {
-      if (!live) return null;
+      if (!live || live.stopping) return brief();
+      const was = live.paused;
       live.paused = Boolean(on);
+      if (live.paused && !was) live.tx.cut(); // 말하던 문장은 여기서 끊는다
       tell('state');
       return brief();
+    },
+
+    /**
+     * 받아 적은 문장 하나를 지운다. 번호와 글이 둘 다 맞아야 지운다(그 사이에 문장이 늘었을 수 있다).
+     * 이미 정리에 들어간 문장이면, 회의 중에는 끝낼 때 처음부터 다시 정리하고, 끝난 회의는 다시 정리하라고 표시한다.
+     */
+    removeLine(id, index, text) {
+      const mine = live?.m.id === id;
+      const m = mine ? live.m : read(id);
+      if (!m) throw new Error('없는 회의예요.');
+      const i = Number(index);
+      if (!Number.isInteger(i) || m.lines[i]?.text !== String(text)) throw new Error('지울 문장을 찾지 못했어요. 다시 눌러 주세요.');
+      m.lines.splice(i, 1);
+      if (mine) {
+        if (i < live.rolled) {
+          live.rolled -= 1;
+          live.dirty = true;
+        }
+      } else if (m.notes) {
+        m.notes.stale = true;
+      }
+      write(m);
+      if (mine) tell('state');
+      return mine ? { ...m, live: brief() } : m;
     },
 
     /** 지금 정리 */
@@ -148,7 +183,17 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
       write(cur.m);
       tell('state');
       if (cur.rolling) await cur.rolling;
-      await roll(true);
+      if (cur.dirty) {
+        // 정리에 들어간 문장을 지웠으니 남은 문장으로 처음부터 다시 정리한다
+        try {
+          cur.m.notes = cur.m.lines.length ? await fresh(cur.m) : null;
+          write(cur.m);
+        } catch (err) {
+          tell('error', { message: `정리하지 못했어요. ${err.message}` });
+        }
+      } else {
+        await roll(true);
+      }
       live = null;
       tell('stopped', { id: cur.m.id });
       return read(cur.m.id);
@@ -170,10 +215,7 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
       const m = read(id);
       if (!m) throw new Error('없는 회의예요.');
       if (!m.lines.length) throw new Error('받아 적은 문장이 없어요.');
-      // 길면 앞에서부터 나눠서 정리를 이어 붙인다
-      let notes = null;
-      for (const piece of pieces(m.lines)) notes = await summarize(piece, { before: notes, all: m.lines, base: m.date });
-      m.notes = { ...notes, at: now(), added: m.notes?.added || [] };
+      m.notes = await fresh(m);
       if (m.status === 'cut') m.status = 'done';
       write(m);
       return m;

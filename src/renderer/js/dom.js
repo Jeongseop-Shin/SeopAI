@@ -11,6 +11,9 @@ const OS = {
   noteHelp: MAC
     ? '시스템 설정 > 알림에서 SeopAI를 허용하고 집중 모드를 꺼 주세요. npm start로 켰으면 이름이 Electron으로 보여요.'
     : 'Windows 설정의 시스템 > 알림에서 SeopAI를 켜고 방해 금지를 꺼 주세요.',
+  trayPause: MAC
+    ? '메뉴 막대의 SeopAI 아이콘 메뉴에서도 멈출 수 있어요'
+    : '작업 표시줄 오른쪽 아래 SeopAI 아이콘을 오른쪽 클릭해도 멈출 수 있어요',
   micHelp: MAC
     ? '시스템 설정 > 개인정보 보호 및 보안 > 마이크에서 SeopAI를 켜 주세요. npm start로 켰으면 터미널을 켜야 해요.'
     : 'Windows 설정 > 개인 정보 > 마이크에서 데스크톱 앱의 마이크 사용을 켜 주세요.',

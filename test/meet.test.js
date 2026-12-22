@@ -322,3 +322,54 @@ test('두 모델 다 지문과 크기가 적혀 있고, 내려받는 곳은 http
   }
   assert.match(MODELS.large.files.encoder.url, /\/resolve\/[0-9a-f]{40}\//); // 바뀌지 않게 커밋을 못 박는다
 });
+
+test('일시정지하면 말하던 문장을 거기서 끊는다', async () => {
+  const { meetings } = setupMeetings({ words: ['멈추기', '전', '다시', '시작'] });
+  meetings.start({ title: '' });
+  meetings.feed(LOUD()); meetings.feed(LOUD()); // 말하는 중
+  meetings.pause(true);
+  assert.deepEqual(meetings.current().lines.map((l) => l.text), ['멈추기 전']);
+  meetings.feed(LOUD()); // 멈춘 동안은 듣지 않는다
+  meetings.pause(true); // 두 번 눌러도 그대로
+  meetings.pause(false);
+  meetings.feed(LOUD()); meetings.feed(LOUD()); meetings.feed(QUIET()); meetings.feed(QUIET()); meetings.feed(QUIET());
+  assert.deepEqual(meetings.current().lines.map((l) => l.text), ['멈추기 전', '다시 시작']); // 붙지 않는다
+  await meetings.stop();
+});
+
+test('회의 중에 지운 문장이 이미 정리에 들어갔으면, 끝낼 때 남은 문장으로 처음부터 다시 정리한다', async () => {
+  const { calls, meetings, say } = setupMeetings({ words: ['ㄱ', '비밀 얘기', 'ㄷ', 'ㄹ'] });
+  meetings.start({ title: '' });
+  say(3);
+  await meetings.roll(); // ㄱ, 비밀 얘기, ㄷ 이 정리에 들어갔다
+  assert.throws(() => meetings.removeLine('m1', 1, '다른 글'), /찾지 못했어요/);
+  const after = meetings.removeLine('m1', 1, '비밀 얘기');
+  assert.deepEqual(after.lines.map((l) => l.text), ['ㄱ', 'ㄷ']);
+  assert.equal(after.live.dirty, true);
+  say(1);
+  const done = await meetings.stop();
+  assert.deepEqual(calls.at(-1).lines, ['ㄱ', 'ㄷ', 'ㄹ']); // 지운 문장 없이 처음부터
+  assert.equal(calls.at(-1).before, null);
+  assert.ok(!JSON.stringify(done).includes('비밀 얘기'));
+});
+
+test('정리 전에 지운 문장은 다시 정리할 필요 없이 그냥 빠진다', async () => {
+  const { calls, meetings, say } = setupMeetings({ words: ['ㄱ', 'ㄴ', 'ㄷ'] });
+  meetings.start({ title: '' });
+  say(3);
+  assert.equal(meetings.removeLine('m1', 2, 'ㄷ').live.dirty, false);
+  await meetings.stop();
+  assert.deepEqual(calls.at(-1).lines, ['ㄱ', 'ㄴ']);
+});
+
+test('끝난 회의에서 문장을 지우면 다시 정리하라고 표시하고, 다시 정리하면 표시가 사라진다', async () => {
+  const { meetings, say } = setupMeetings({ words: ['ㄱ', 'ㄴ'] });
+  meetings.start({ title: '' });
+  say(2);
+  await meetings.stop();
+  const m = meetings.removeLine('m1', 0, 'ㄱ');
+  assert.equal(m.notes.stale, true);
+  assert.equal(meetings.get('m1').lines.length, 1);
+  const again = await meetings.redo('m1');
+  assert.equal(again.notes.stale, undefined);
+});

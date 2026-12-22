@@ -236,6 +236,16 @@ function createTranscriber(recognizer, on, { tail = 0.8 } = {}) {
       }
       return undefined;
     },
+    /**
+     * 일시정지: 말하던 문장을 여기서 확정한다. 멈추기 전 말과 다시 시작한 뒤 말이 한 문장으로 붙지 않게 한다.
+     * 뒤에 붙이는 조용한 소리는 회의 시간에 넣지 않는다.
+     */
+    cut() {
+      if (ended) return;
+      stream.acceptWaveform({ sampleRate: RATE, samples: new Float32Array(Math.round(RATE * tail)) });
+      while (recognizer.isReady(stream)) recognizer.decode(stream);
+      settle();
+    },
     /** 끝내기: 마지막 문장까지 받아 적고 닫는다. 끝내기 직전 말이 빠지지 않게 한다. */
     finish() {
       if (ended) return;

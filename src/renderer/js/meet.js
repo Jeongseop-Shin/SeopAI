@@ -239,6 +239,7 @@ function paintBar() {
   if (!live) return;
   const paused = live.paused;
   $('meet-rec').classList.toggle('paused', paused || !MEET.mic);
+  $('meet-dot').classList.toggle('paused', paused);
   $('meet-pause').textContent = !MEET.mic ? '마이크 다시 켜기' : paused ? '이어서 받아 적기' : '일시정지';
   $('meet-pause').disabled = live.stopping;
   $('meet-stop').disabled = live.stopping;
@@ -250,16 +251,19 @@ function paintBar() {
   $('meet-clock').textContent = clock((MEET.sent * CHUNK) / RATE || live.seconds || 0);
 }
 
-function lineNode(l) {
-  return el('li', {}, el('time', { textContent: clock(l.t) }), el('span', { textContent: l.text }));
+/** 받아 적은 문장 한 줄. 남기고 싶지 않은 말은 지울 수 있다. */
+function lineNode(l, i) {
+  return el('li', {}, el('time', { textContent: clock(l.t) }), el('span', { textContent: l.text }),
+    el('button', { type: 'button', className: 'drop', textContent: '지우기', title: '이 문장을 회의록에서 지워요', 'data-i': String(i) }));
 }
+const paintLines = () => $('meet-lines').replaceChildren(...MEET.open.lines.map(lineNode));
 
 function paintRoom() {
   const m = MEET.open;
   paintBar();
   if (document.activeElement !== $('meet-name')) $('meet-name').value = m.title;
   $('meet-when').textContent = [longDate(m.date), !isLive() && m.seconds ? minutes(m.seconds) : '', modelName(m.model || 'base')].filter(Boolean).join(', ');
-  $('meet-lines').replaceChildren(...m.lines.map(lineNode));
+  paintLines();
   if (!isLive()) setPartial('');
   $('meet-quiet').textContent = m.lines.length || isLive() ? '' : '받아 적은 문장이 없어요.';
   $('meet-tools').hidden = isLive();
@@ -295,7 +299,10 @@ function paintNotes() {
     picks.some((p) => !p.classList.contains('added')) ? el('button', { type: 'button', className: 'go', textContent: '고른 것 할 일에 넣기', onclick: addMeetTodos }) : null) : null;
   const how = n.engine === 'rule' ? '로컬 모델이 꺼져 있어서 정하는 말과 부탁하는 말만 골라 뒀어요.'
     : n.engine === 'failed' ? '모델이 답하지 않아서 정하는 말과 부탁하는 말만 골라 뒀어요.' : '';
+  const warn = m.live?.dirty ? '지운 문장은 끝낼 때 정리에서도 빠져요.'
+    : n.stale ? '지운 문장이 정리에 남아 있을 수 있어요. 아래의 처음부터 다시 정리를 눌러 주세요.' : '';
   box.replaceChildren(...[
+    warn ? el('p', { className: 'warn', textContent: warn }) : null,
     how ? el('p', { className: 'dim', textContent: how }) : null,
     part('요약', n.summary),
     part('정한 것', n.decisions),
@@ -438,6 +445,25 @@ function minutesText(m) {
 }
 
 $('meet-start').addEventListener('submit', startMeeting);
+$('meet-pause').title = OS.trayPause;
+$('meet-lines').addEventListener('click', async (event) => {
+  const btn = event.target.closest('.drop');
+  if (!btn || !MEET.open) return;
+  const i = Number(btn.dataset.i);
+  const line = MEET.open.lines[i];
+  if (!line) return;
+  btn.disabled = true;
+  try {
+    const next = await seop.meetRemoveLine(MEET.open.id, i, line.text);
+    MEET.open = isLive() ? { ...MEET.open, lines: next.lines, live: next.live || MEET.open.live } : next;
+    paintLines();
+    paintNotes();
+    toast('문장을 지웠어요');
+  } catch (err) {
+    btn.disabled = false;
+    $('meet-error').textContent = err.message;
+  }
+});
 $('meet-pause').onclick = pauseMeeting;
 $('meet-stop').onclick = stopMeeting;
 $('meet-back').onclick = async () => { MEET.open = null; MEET.answers = []; await loadMeet(); };
@@ -514,9 +540,11 @@ seop.onMeet((e) => {
     scrollLog();
   } else if (e.type === 'line' && mine) {
     m.lines.push(e.line);
-    $('meet-lines').append(lineNode(e.line));
+    $('meet-lines').append(lineNode(e.line, m.lines.length - 1));
     $('meet-quiet').textContent = '';
     scrollLog();
+  } else if (e.type === 'state' && mine && e.live.paused) {
+    setPartial(''); // 트레이 메뉴로 멈췄을 때도 말하던 문장을 지운다
   } else if (e.type === 'notes' && mine) {
     m.notes = e.notes;
     paintNotes();
