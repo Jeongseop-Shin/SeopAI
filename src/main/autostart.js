@@ -43,8 +43,12 @@ function createAutostart({ app, launch, name = 'SeopAI', platform = process.plat
         fs.rmSync(file, { force: true });
         return;
       }
+      const next = plist([launch.path, ...args]);
+      let now = '';
+      try { now = fs.readFileSync(file, 'utf8'); } catch { /* 아직 없음 */ }
+      if (now === next) return; // 켤 때마다 부르니 바뀐 게 없으면 다시 쓰지 않는다
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, plist([launch.path, ...args]));
+      fs.writeFileSync(file, next);
       return;
     }
     // Windows는 경로에 빈칸이 있어도 되게 따옴표로 감싼다

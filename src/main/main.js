@@ -91,17 +91,25 @@ function createWindow() {
 
 function show() {
   if (!win) return;
+  if (MAC) app.show(); // 앱째 숨겨 뒀으면 앱부터 꺼내야 창이 보인다
   win.show();
   win.focus();
+  if (MAC) app.focus({ steal: true }); // 다른 앱을 쓰다가 불러도 맨 앞으로 나온다
   win.webContents.send('focus-input');
 }
-const toggle = () => (win.isVisible() && win.isFocused() ? win.hide() : show());
+/** 창을 숨기고 쓰던 앱으로 돌아간다. Mac은 앱째 숨겨야 돌아가는데, 다우오피스나 AI 생성 창이 떠 있으면 같이 사라지니 이 창만 숨긴다. */
+function hide() {
+  win.hide();
+  if (MAC && !BrowserWindow.getAllWindows().some((w) => w.isVisible())) app.hide();
+}
+const toggle = () => (win.isVisible() && win.isFocused() ? hide() : show());
 
 app.whenReady().then(async () => {
   if (process.platform === 'win32') {
     try { signIn(); } catch { /* 알림 이름표를 못 붙여도 앱은 켜져야 한다 */ }
   }
   await live.wake(() => settings.get().daouUrl, paths.loginFile()).catch(() => {}); // 안 되면 다시 로그인하면 된다
+  if (MAC && !app.isPackaged) app.dock.setIcon(path.join(__dirname, '../../assets/icon-mac.png')); // npm start로 켜면 Electron 아이콘이 뜬다
   createWindow();
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip('SeopAI');

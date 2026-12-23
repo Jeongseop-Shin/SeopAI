@@ -18,6 +18,12 @@ test('Mac: LaunchAgent 파일을 두고 지운다. 빈칸과 &가 있는 경로�
   assert.match(xml, /<string>\/Users\/hong\/My Apps\/R&amp;D SeopAI<\/string>/); // 따옴표 없이, XML로만 감싼다
   assert.match(xml, /<string>--hidden<\/string>/);
   assert.match(xml, /<key>RunAtLoad<\/key><true\/>/);
+  fs.utimesSync(file, 1, 1);
+  startWithPc(true);
+  assert.equal(fs.statSync(file).mtimeMs, 1000); // 바뀐 게 없으면 다시 쓰지 않는다
+  fs.writeFileSync(file, '예전 폴더를 가리키는 파일');
+  startWithPc(true);
+  assert.equal(fs.readFileSync(file, 'utf8'), xml);
   startWithPc(false);
   assert.equal(fs.existsSync(file), false);
   startWithPc(false); // 없어도 괜찮다
