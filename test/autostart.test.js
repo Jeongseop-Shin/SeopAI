@@ -29,12 +29,55 @@ test('Mac: LaunchAgent 파일을 두고 지운다. 빈칸과 &가 있는 경로�
   startWithPc(false); // 없어도 괜찮다
 });
 
-test('Windows: 시작 프로그램에 올린다. 경로는 따옴표로 감싼다', () => {
-  const calls = [];
-  const app = { setLoginItemSettings: (o) => calls.push(o) };
-  const startWithPc = createAutostart({ app, launch: { path: 'C:\\Program Files\\nodejs\\electron.exe', args: ['C:\\Users\\홍길동\\SeopAI'] }, platform: 'win32' });
-  startWithPc(true);
-  startWithPc(false);
-  assert.deepEqual(calls[0], { openAtLogin: true, name: 'SeopAI', path: 'C:\\Program Files\\nodejs\\electron.exe', args: ['"C:\\Users\\홍길동\\SeopAI"', '--hidden'] });
-  assert.equal(calls[1].openAtLogin, false);
+/** Electron이 시작 프로그램에 적을 때 하는 따옴표 처리 (shell/common/command_line_util_win.cc의 AddQuoteForArg) */
+function electronQuote(arg) {
+  if (!/[ \\"]/.test(arg)) return arg;
+  return `"${arg.replace(/(\\*)("|$)/g, (_, slashes, q) => slashes + slashes + (q ? '\\"' : ''))}"`;
+}
+/** Windows가 명령줄을 인자로 나누는 규칙 (CommandLineToArgvW) */
+function windowsArgs(line) {
+  const out = [];
+  let cur = null;
+  let inside = false;
+  for (let i = 0; i < line.length;) {
+    let n = 0;
+    while (line[i + n] === '\\') n += 1;
+    if (line[i + n] === '"') {
+      cur = (cur ?? '') + '\\'.repeat(Math.floor(n / 2));
+      if (n % 2) cur += '"'; else inside = !inside;
+      i += n + 1;
+    } else if (n) {
+      cur = (cur ?? '') + '\\'.repeat(n);
+      i += n;
+    } else if (line[i] === ' ' && !inside) {
+      if (cur !== null) out.push(cur);
+      cur = null;
+      i += 1;
+    } else {
+      cur = (cur ?? '') + line[i];
+      i += 1;
+    }
+  }
+  if (cur !== null) out.push(cur);
+  return out;
+}
+const atLogin = ({ path: exe, args }) => windowsArgs([exe, ...args].map(electronQuote).join(' '));
+
+test('Windows: PC를 켤 때 앱 폴더가 그대로 넘어간다. 빈칸이 있어도 된다', () => {
+  for (const folder of ['C:\\Users\\홍길동\\SeopAI', 'C:\\Users\\hong gil\\My Apps\\SeopAI', 'D:\\SeopAI']) {
+    const calls = [];
+    const exe = `${folder}\\node_modules\\electron\\dist\\electron.exe`;
+    const startWithPc = createAutostart({ app: { setLoginItemSettings: (o) => calls.push(o) }, launch: { path: exe, args: [folder] }, platform: 'win32' });
+    startWithPc(true);
+    startWithPc(false);
+    assert.equal(calls[0].openAtLogin, true);
+    assert.equal(calls[0].name, 'SeopAI');
+    assert.deepEqual(atLogin(calls[0]), [exe, folder, '--hidden']);
+    assert.equal(calls[1].openAtLogin, false);
+  }
+});
+
+test('Windows: 따옴표를 직접 붙이면 폴더를 못 찾는다 (예전 버그)', () => {
+  const [, folder] = atLogin({ path: 'C:\\e.exe', args: ['"C:\\Users\\hong\\SeopAI"', '--hidden'] });
+  assert.equal(folder, '"C:\\Users\\hong\\SeopAI"'); // 따옴표가 경로에 섞인다
 });

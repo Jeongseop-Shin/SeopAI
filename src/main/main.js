@@ -144,7 +144,7 @@ const LAUNCH = update.packaged
     return { path: exe, args: [], cwd: path.dirname(exe), icon: exe };
   })()
   : { path: process.execPath, args: [update.ROOT], cwd: update.ROOT, icon: path.join(update.ROOT, 'assets/icon.ico') };
-const quoted = LAUNCH.args.map((a) => `"${a}"`); // Windows 바로 가기용
+const quoted = LAUNCH.args.map((a) => `"${a}"`); // Windows 바로 가기용. 바로 가기는 Electron이 따옴표를 붙여 주지 않는다
 
 /** PC를 켜면 트레이(Mac은 메뉴 막대)에서 조용히 시작한다. */
 const startWithPc = createAutostart({ app, launch: LAUNCH, name: APP_ID });
@@ -155,7 +155,7 @@ const startWithPc = createAutostart({ app, launch: LAUNCH, name: APP_ID });
  */
 function signIn() {
   // 예전 이름으로 등록한 자동 시작이 남아 있으면 두 번 켜진다. 이름을 바꾸기 전에 지운다.
-  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: LAUNCH.path, args: [...quoted, '--hidden'] });
+  if (settings.get().openAtLogin) app.setLoginItemSettings({ openAtLogin: false, path: LAUNCH.path, args: [...LAUNCH.args, '--hidden'] });
   app.setAppUserModelId(APP_ID);
   app.setToastActivatorCLSID(TOAST_ID);
   const file = path.join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs/SeopAI.lnk');

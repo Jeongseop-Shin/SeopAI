@@ -51,8 +51,9 @@ function createAutostart({ app, launch, name = 'SeopAI', platform = process.plat
       fs.writeFileSync(file, next);
       return;
     }
-    // Windows는 경로에 빈칸이 있어도 되게 따옴표로 감싼다
-    app.setLoginItemSettings({ openAtLogin: on, name, path: launch.path, args: args.map((a) => (a.startsWith('--') ? a : `"${a}"`)) });
+    // Windows: 따옴표를 붙이지 않는다. Electron이 필요하면 알아서 감싼다.
+    // 여기서 또 감싸면 따옴표가 경로의 일부가 돼서, PC를 켤 때 앱 폴더를 찾지 못한다.
+    app.setLoginItemSettings({ openAtLogin: on, name, path: launch.path, args });
   };
 }
 
