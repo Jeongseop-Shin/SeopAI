@@ -47,11 +47,11 @@ function openPage(name) {
     else b.removeAttribute('aria-current');
   });
   document.querySelectorAll('.page').forEach((p) => { p.hidden = p.id !== `page-${name}`; });
-  if (name === 'settings') fillSettings();
-  else paint();
+  const filled = name === 'settings' ? fillSettings() : paint();
   if (name === 'slips' || name === 'calendar') seop.follow();
   if (name === 'meet') loadMeet();
   if (name === 'home') scene.draw();
+  return filled; // 설정은 칸이 다 채워질 때까지 기다릴 수 있다
 }
 document.querySelectorAll('.rail [data-page]').forEach((b) => { b.onclick = () => openPage(b.dataset.page); });
 document.querySelectorAll('[data-hotkey]').forEach((n) => { n.textContent = OS.hotkey; });
@@ -95,6 +95,7 @@ async function fillSettings() {
   $('set-practice').checked = settings.practice;
   $('set-url').value = settings.daouUrl;
   $('set-leave').value = settings.leaveSubmit;
+  $('set-gen').value = settings.genUrl;
   $('set-seal').value = settings.seal;
   $('set-login').checked = settings.openAtLogin;
   $('set-remind').value = String(settings.remind);
@@ -115,6 +116,25 @@ $('set-seal').addEventListener('input', () => { $('seal-preview').textContent = 
 $('open-daou').onclick = async () => {
   $('settings-error').textContent = '';
   try { await seop.openDaou(); } catch (err) { $('settings-error').textContent = err.message; }
+};
+$('open-gen').onclick = async () => {
+  if (!S.settings.genUrl) {
+    await openPage('settings');
+    $('settings-error').textContent = 'AI 생성 서버 주소를 적고 저장해 주세요.';
+    $('set-gen').focus();
+    return;
+  }
+  $('open-gen').disabled = true;
+  try { await seop.openGen(); } catch (err) { toast(err.message); }
+  $('open-gen').disabled = false;
+};
+$('browse-gen').onclick = async () => {
+  $('settings-error').textContent = '';
+  try {
+    await seop.saveSettings({ genUrl: $('set-gen').value });
+    await seop.browseGen();
+    await refresh();
+  } catch (err) { $('settings-error').textContent = err.message; }
 };
 $('logout-daou').onclick = async () => {
   $('settings-error').textContent = '';
@@ -171,7 +191,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   const patch = {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
-    practice: $('set-practice').checked, daouUrl: $('set-url').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
+    practice: $('set-practice').checked, daouUrl: $('set-url').value, genUrl: $('set-gen').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
     msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value, msWatch: $('set-ms-watch').checked,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;

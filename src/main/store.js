@@ -28,6 +28,7 @@ const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
   remind: 10, msTenant: '', msClient: '', msWatch: true, meetModel: 'base',
+  genUrl: '',
 };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -36,6 +37,16 @@ function cleanId(value, name, domain = false) {
   const text = String(value || '').trim().toLowerCase();
   if (!text || GUID.test(text) || (domain && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(text))) return text;
   throw new Error(`${name}가 이상해요. Entra 앱 등록의 개요 화면에서 그대로 복사해 주세요.`);
+}
+
+/** 사내 AI 생성 서버 주소. 회사 안에서만 쓰는 서버라 http도 받고, 안 적으면 http로 본다. */
+function cleanGenUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  let url = null;
+  try { url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `http://${text}`); } catch { /* 아래에서 알린다 */ }
+  if (!url || !['http:', 'https:'].includes(url.protocol)) throw new Error('AI 생성 서버 주소를 다시 확인하세요.');
+  return url.origin;
 }
 
 function cleanUrl(value) {
@@ -55,6 +66,7 @@ const settings = {
       try { next.daouUrl = cleanUrl(patch.daouUrl); }
       catch (err) { throw new Error(err.code === 'ERR_INVALID_URL' ? '다우오피스 주소를 다시 확인하세요.' : err.message); }
     }
+    if ('genUrl' in patch) next.genUrl = cleanGenUrl(patch.genUrl);
     if ('model' in patch) next.model = String(patch.model || '');
     if ('seal' in patch) next.seal = String(patch.seal || '').trim().slice(0, 4) || DEFAULTS.seal;
     if ('workStart' in patch) next.workStart = validTime(patch.workStart);

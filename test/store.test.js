@@ -49,6 +49,15 @@ test('Microsoft 앱 등록 ID는 모양을 확인한다', () => {
   assert.equal(settings.save({ msTenant: '', msClient: '' }).msTenant, '');
 });
 
+test('AI 생성 서버 주소는 http도 받고 주소만 남긴다', () => {
+  assert.equal(settings.get().genUrl, '');
+  assert.equal(settings.save({ genUrl: ' gen.example:8080/guide ' }).genUrl, 'http://gen.example:8080');
+  assert.equal(settings.save({ genUrl: 'https://gen.example/' }).genUrl, 'https://gen.example');
+  assert.throws(() => settings.save({ genUrl: 'file:///c:/x' }), /AI 생성/);
+  assert.throws(() => settings.save({ genUrl: 'http://' }), /AI 생성/);
+  assert.equal(settings.save({ genUrl: '' }).genUrl, '');
+});
+
 test('회의록 음성 모델은 둘 중 하나만', () => {
   assert.equal(settings.get().meetModel, 'base');
   assert.equal(settings.save({ meetModel: 'large' }).meetModel, 'large');

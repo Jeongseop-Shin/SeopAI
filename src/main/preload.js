@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel', 'blankSlip',
-  'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'setSlipDone', 'removeSlip', 'setLook', 'saveSettings', 'openDaou', 'logoutDaou',
+  'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'setSlipDone', 'removeSlip', 'setLook', 'saveSettings', 'openDaou', 'logoutDaou', 'openGen', 'browseGen',
   'login', 'cancelBooking', 'leave', 'follow', 'openSlip', 'version', 'checkUpdate', 'updateNow', 'testReminder',
   'msLogin', 'msCancel', 'msLogout', 'msPeople', 'msContacts', 'msCheckNow', 'inboxDone', 'inboxTodos', 'inboxSlip', 'copyText',
   'meetState', 'meetMic', 'meetModel', 'meetStart', 'meetPause', 'meetStop', 'meetRoll', 'meetAsk', 'meetGet', 'meetRedo', 'meetRename', 'meetRemove', 'meetTodos', 'meetRemoveLine'];

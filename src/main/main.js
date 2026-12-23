@@ -16,6 +16,7 @@ const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeetin
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
+const { createGen } = require('./gen');
 const update = require('./update');
 const { createLogin } = require('./ms/login');
 const { createGraph } = require('./ms/graph');
@@ -243,6 +244,9 @@ async function follow(cfg) {
   }
   if (!win.isDestroyed()) win.webContents.send('followed', { ...daouState(), changed: shown() !== before });
 }
+/** 사내 AI 생성 서버 화면 */
+const gen = createGen({ BrowserWindow, session, shell });
+
 const daouState = () => ({ slips: slips.list(), outside: fetched(), daou });
 
 let found = null; // 아직 바꾸지 않은 새 버전
@@ -809,6 +813,8 @@ const api = {
     return 'going';
   })(),
   openDaou: () => { live.show(settings.get().daouUrl); },
+  openGen: () => gen.open(settings.get().genUrl),
+  browseGen: () => gen.browse(settings.get().genUrl),
   msLogin: () => msSignIn(),
   msCancel: () => { msLogin.cancel(); },
   msLogout: async () => {
