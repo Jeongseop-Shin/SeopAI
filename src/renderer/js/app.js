@@ -18,7 +18,6 @@ function paint() {
 }
 
 async function refresh() {
-  const before = S.today;
   Object.assign(S, await seop.state());
   const { model, settings } = S;
   // 창 버튼 옆이라 자리가 좁다. 'gemma4:31b-it-qat'은 'gemma4:31b'까지만 보이고, 전체 이름은 마우스를 올리면 나온다
@@ -26,7 +25,6 @@ async function refresh() {
   $('status').textContent = settings.practice ? `${brain}, 연습 모드` : brain;
   $('status').title = model.server ? `사내 LLM 서버의 ${model.server} 모델로 읽어요` : model.current ? `내 PC의 ${model.current} 모델로 읽어요` : '모델 없이 규칙으로만 읽어요';
   $('status').classList.toggle('off', !model.server && !model.current);
-  if (S.today !== before) $('received').value = S.today; // 켜 둔 채로 날이 바뀐 경우
   look();
   scene.draw();
   paint();
@@ -274,5 +272,6 @@ setInterval(() => {
   else { look(); if (pageNow() === 'home') scene.draw(); }
 }, 30000);
 
-setMode('ask');
+$('input').placeholder = HINT;
+grow();
 refresh().then(() => $('input').focus());

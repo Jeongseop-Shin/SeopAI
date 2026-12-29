@@ -12,7 +12,7 @@ const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
 const { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
-const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms } = require('./interpret');
+const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms, kindOf, withoutAsk } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
@@ -494,12 +494,20 @@ const UNSUPPORTED = {
   ask: '조회는 아직 못 해요. 다우오피스에서 확인해 주세요.',
   mail: '메일을 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
   teams: 'Teams나 메일로 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
-  other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기를 할 수 있어요. 받은 메시지는 "메시지 정리"로 바꿔서 붙여넣으세요.',
+  other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기를 할 수 있어요. 받은 메시지는 그대로 붙여넣으면 할 일을 뽑아요.',
 };
 
-async function ask(text) {
+/**
+ * 입력칸의 글을 처리한다. 받은 메시지면 할 일만 뽑고, 그 안의 말은 실행하지 않는다.
+ * @param sure 사용자가 "시킨 거예요"를 눌렀으면 true. 가리지 않고 시킨 말로 읽는다
+ */
+async function ask(text, sure) {
   const base = when.today();
-  const read = await readCommand(text, { base, ask: await asker(), work: settings.get() });
+  const model = await asker();
+  if (!sure && await kindOf(text, { ask: model }) === 'received') {
+    return { kind: 'digest', ...await readMessage(withoutAsk(text), { base, ask: model }) };
+  }
+  const read = await readCommand(text.slice(0, 2000), { base, ask: model, work: settings.get() });
   if (read.intent === 'todo') {
     return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
   }
@@ -796,8 +804,8 @@ const api = {
     today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(),
     ms: { ...await msState(), watch: watch.state() }, inbox: inbox.list(), ...daouState(),
   }),
-  ask: (text) => ask(String(text).slice(0, 2000)),
-  digest: async (text, received) => readMessage(String(text).slice(0, 20000), {
+  ask: (text, sure) => ask(String(text).slice(0, 20000), sure === true),
+  digest: async (text, received) => readMessage(withoutAsk(String(text).slice(0, 20000)), {
     base: validDate(received) || when.today(), ask: await asker(),
   }),
   rooms: (fields) => roomsFor(fields || {}),

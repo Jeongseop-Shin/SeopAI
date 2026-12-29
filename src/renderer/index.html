@@ -319,18 +319,13 @@
     <div class="log" id="log" aria-live="polite">
       <div class="hello" id="hello">
         <p>시킬 일을 적거나, 받은 메시지를 붙여넣으세요.</p>
-        <button type="button" data-try="ask">금요일 3시 6명 회의실 잡아줘</button>
-        <button type="button" data-try="ask">다음 주 목요일 오후 반차</button>
-        <button type="button" data-try="ask">할 일에 내일 10시 주간 보고 추가해줘</button>
-        <button type="button" data-try="ask">Teams랑 메일 확인해줘</button>
+        <button type="button" data-try>금요일 3시 6명 회의실 잡아줘</button>
+        <button type="button" data-try>다음 주 목요일 오후 반차</button>
+        <button type="button" data-try>할 일에 내일 10시 주간 보고 추가해줘</button>
+        <button type="button" data-try>Teams랑 메일 확인해줘</button>
       </div>
     </div>
     <form class="composer" id="composer">
-      <div class="modes" role="radiogroup" aria-label="입력 방식">
-        <label><input type="radio" name="mode" value="ask" checked><span>시키기</span></label>
-        <label><input type="radio" name="mode" value="digest"><span>메시지 정리</span></label>
-      </div>
-      <label class="received" id="received-wrap" hidden>메시지 받은 날 <input type="date" id="received"></label>
       <div class="entry">
         <textarea id="input" rows="1" aria-label="입력"></textarea>
         <button type="submit" class="go" id="send">보내기</button>

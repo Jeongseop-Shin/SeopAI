@@ -33,7 +33,49 @@ const ENGINE_NOTE = {
 /** 첫 글자까지 오래 걸리면 모델을 불러오는 시간이고, 그 뒤가 길면 답을 쓰는 속도가 느린 것이다. */
 const timingText = (t) => (t ? ` ${t.total.toFixed(1)}초 걸렸어요 (첫 글자까지 ${t.first.toFixed(1)}초).` : '');
 
-function digestCard({ items, engine, timing }) {
+/** 잘못 가렸을 때 다른 쪽으로 다시 읽는 버튼. 앞의 결과는 치운다(이미 도장을 찍은 신청서는 남긴다). */
+function otherWay(label, node, run) {
+  const button = el('button', { type: 'button', className: 'plain other', textContent: label });
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const next = await run();
+      if (!node.matches('.done')) node.remove();
+      button.remove();
+      say(next);
+    } catch (err) {
+      button.disabled = false;
+      say(reply(err.message));
+    }
+  };
+  return button;
+}
+/** 결과와 버튼을 한 묶음으로 */
+const pair = (node, button) => { const box = document.createDocumentFragment(); box.append(node, button); return box; };
+
+/** 받은 메시지를 정리한 결과. "내일" 같은 말은 받은 날을 기준으로 세므로 받은 날을 바꾸면 다시 읽는다. */
+function digestResult(text, out, day = S.today) {
+  const date = el('input', { type: 'date', value: day, max: S.today });
+  const received = el('label', { className: 'received' }, '메시지 받은 날 ', date);
+  const node = out.items.length ? digestCard(out, received) : el('div', { className: 'reply' }, '받은 메시지로 봤는데, 할 일이나 날짜를 찾지 못했어요.');
+  const button = otherWay('받은 메시지가 아니라 시킨 거예요', node, async () => commandResult(text, await seop.ask(text, true)));
+  const box = pair(node, button);
+  date.onchange = async () => {
+    if (!date.value) return;
+    date.disabled = true;
+    try {
+      const next = digestResult(text, await seop.digest(text, date.value), date.value);
+      button.remove();
+      node.replaceWith(next);
+    } catch (err) {
+      date.disabled = false;
+      say(reply(err.message));
+    }
+  };
+  return box;
+}
+
+function digestCard({ items, engine, timing }, received) {
   const boxes = items.map((item) => el('input', { type: 'checkbox', checked: true, ariaLabel: item.task }));
   const add = el('button', { type: 'button', className: 'go', textContent: '할 일에 추가' });
   add.onclick = async () => {
@@ -41,16 +83,20 @@ function digestCard({ items, engine, timing }) {
     if (!picked.length) return;
     S.todos = await seop.addTodos(picked);
     boxes.forEach((b) => { b.disabled = true; });
+    received.remove();
+    card.nextElementSibling?.matches('.other') && card.nextElementSibling.remove();
     add.disabled = true;
     add.textContent = `${picked.length}개 추가했어요`;
     paint();
   };
-  return el('article', { className: 'found' },
+  const card = el('article', { className: 'found' },
     el('h3', { textContent: `할 일 ${items.length}개를 찾았어요` }),
     el('ul', {}, ...items.map((item, i) => el('li', {}, el('label', {}, boxes[i],
       el('span', {}, item.task, el('small', { textContent: whenText(item) || '날짜 없음' })))))),
+    received,
     el('p', { className: 'dim', textContent: ENGINE_NOTE[engine] + timingText(timing) }),
     add);
+  return card;
 }
 
 /** 받은함을 열고 바로 새 메시지를 확인한다. */
@@ -70,25 +116,22 @@ function isIdle() {
     && ![...document.querySelectorAll('.found .go')].some((b) => !b.disabled);
 }
 
-const mode = () => document.querySelector('input[name=mode]:checked').value;
-function setMode(value) {
-  document.querySelector(`input[name=mode][value=${value}]`).checked = true;
-  const digest = value === 'digest';
-  $('received-wrap').hidden = !digest;
-  $('input').placeholder = digest ? '받은 메시지를 그대로 붙여넣으세요' : '무엇을 할까요?';
-  $('send').textContent = digest ? '정리하기' : '보내기';
-  grow();
-}
+const HINT = '시킬 일을 적거나, 받은 메시지를 붙여넣으세요';
 function grow() {
-  $('input').rows = Math.min(9, Math.max(mode() === 'digest' ? 5 : 2, $('input').value.split('\n').length));
+  $('input').rows = Math.min(9, Math.max(2, $('input').value.split('\n').length));
 }
 
-async function answer(text, digest) {
-  if (digest) {
-    const out = await seop.digest(text, $('received').value);
-    return out.items.length ? digestCard(out) : reply('할 일이나 날짜를 찾지 못했어요.');
-  }
+/** 시킨 말인지 받은 메시지인지는 앱이 알아서 가린다. */
+async function answer(text) {
   const out = await seop.ask(text);
+  if (out.kind === 'digest') return digestResult(text, out);
+  const node = await commandResult(text, out);
+  // 짧은 말은 헷갈릴 일이 없다. 길거나 알아듣지 못했을 때만 바꿀 길을 보여 준다
+  if (out.kind === 'todo' || out.kind === 'inbox' || (out.kind !== 'text' && text.length <= 40 && !text.includes('\n'))) return node;
+  return pair(node, otherWay('시킨 게 아니라 받은 메시지예요', node, async () => digestResult(text, await seop.digest(text, S.today))));
+}
+
+async function commandResult(text, out) {
   if (out.kind === 'slip') return (out.slip.type === 'room' && await roomChoice(out.slip)) || slipCard(out.slip);
   if (out.kind === 'inbox') {
     if (!S.ms.account) {
@@ -113,11 +156,11 @@ async function answer(text, digest) {
 async function submit() {
   const text = $('input').value.trim();
   if (!text || $('send').disabled) return;
-  const digest = mode() === 'digest';
   $('input').value = '';
+  $('input').placeholder = HINT;
   grow();
   $('send').disabled = true;
-  const base = digest ? '메시지를 읽고 있어요.' : '정리하고 있어요.';
+  const base = '읽고 있어요.';
   const waiting = el('p', { className: 'reply waiting', textContent: base });
   say(mine(text), waiting);
   const began = Date.now();
@@ -126,7 +169,7 @@ async function submit() {
     waiting.textContent = `${base} ${sec}초${sec >= 5 && S.model.current ? '. 처음에는 모델을 불러오느라 더 걸려요.' : ''}`;
   }, 1000);
   let node;
-  try { node = await answer(text, digest); } catch (err) { node = reply(err.message); }
+  try { node = await answer(text); } catch (err) { node = reply(err.message); }
   clearInterval(clock);
   waiting.remove();
   say(node);
@@ -136,7 +179,7 @@ async function submit() {
 
 async function quick(kind) {
   if (kind === 'digest') {
-    setMode('digest');
+    $('input').placeholder = '받은 메시지를 그대로 붙여넣으세요';
     $('input').focus();
     return;
   }
@@ -157,9 +200,7 @@ $('input').addEventListener('keydown', (event) => {
   event.preventDefault();
   submit();
 });
-document.querySelectorAll('input[name=mode]').forEach((n) => n.addEventListener('change', () => { setMode(n.value); $('input').focus(); }));
 document.querySelectorAll('[data-try]').forEach((n) => n.addEventListener('click', () => {
-  setMode('ask');
   $('input').value = n.textContent;
   submit();
 }));
