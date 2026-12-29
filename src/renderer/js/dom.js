@@ -20,7 +20,7 @@ const OS = {
 };
 
 /** 메인 프로세스에서 받아 온 값. 화면은 항상 이 값만 보고 그린다. */
-const S = { today: '', settings: {}, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], model: { running: false, list: [], current: '' } };
+const S = { today: '', settings: {}, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], server: { ready: false }, model: { running: false, list: [], current: '' } };
 
 /** 글자는 모두 텍스트로 넣는다. 받은 메시지에 섞인 HTML이 실행되지 않게 하기 위해서다. */
 function el(tag, props = {}, ...children) {

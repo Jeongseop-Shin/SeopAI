@@ -5,6 +5,7 @@ const NAMES = ['state', 'ask', 'digest', 'rooms', 'approve', 'cancel', 'blankSli
   'addTodos', 'setDone', 'writeTodo', 'editTodo', 'removeTodos', 'restoreTodos', 'setSlipDone', 'removeSlip', 'setLook', 'saveSettings', 'openDaou', 'logoutDaou', 'openGen', 'browseGen',
   'login', 'cancelBooking', 'leave', 'follow', 'openSlip', 'version', 'checkUpdate', 'updateNow', 'testReminder',
   'msLogin', 'msCancel', 'msLogout', 'msPeople', 'msContacts', 'msCheckNow', 'inboxDone', 'inboxTodos', 'inboxSlip', 'copyText',
+  'serverConnect', 'serverForget', 'serverLook', 'serverUsage', 'openServer',
   'meetState', 'meetMic', 'meetModel', 'meetStart', 'meetPause', 'meetStop', 'meetRoll', 'meetAsk', 'meetGet', 'meetRedo', 'meetRename', 'meetRemove', 'meetTodos', 'meetRemoveLine'];
 
 const api = Object.fromEntries(NAMES.map((name) => [name, async (...args) => {

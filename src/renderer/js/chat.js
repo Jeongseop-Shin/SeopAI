@@ -99,6 +99,53 @@ function digestCard({ items, engine, timing }, received) {
   return card;
 }
 
+/** 서버 상태 카드. 상태는 포테이너가 준 값이고, asked는 물어본 컨테이너들이다(전체를 물었으면 null). */
+function serverCard({ servers, at, asked }) {
+  const card = el('article', { className: 'servers' });
+  const wanted = asked?.length ? new Set(asked.map((a) => `${a.server}\n${a.name}`)) : null;
+  const seen = servers.map((s) => ({ ...s, items: wanted ? s.items.filter((i) => wanted.has(`${s.name}\n${i.name}`)) : s.items }))
+    .filter((s) => !wanted || s.items.length);
+  const all = seen.flatMap((s) => s.items);
+  const count = (level) => countOf(all, level);
+  const lost = seen.filter((s) => s.down);
+
+  const row = (i) => el('li', { className: i.level }, el('b', { textContent: i.name }), el('span', { textContent: i.text }));
+  const section = (s) => {
+    const loud = s.items.filter((i) => wanted || i.level !== 'ok');
+    const quiet = s.items.filter((i) => !loud.includes(i));
+    return el('section', {},
+      el('h4', {}, s.name, el('small', { textContent: s.down ? '상태를 읽지 못했어요' : countText(s.items) || '컨테이너가 없어요' })),
+      loud.length > 0 && el('ul', {}, ...loud.map(row)),
+      quiet.length > 0 && el('details', {}, el('summary', { textContent: `잘 돌고 있는 ${quiet.length}개 보기` }), el('ul', {}, ...quiet.map(row))));
+  };
+
+  let title;
+  if (!servers.length) title = '볼 수 있는 서버가 없어요';
+  else if (wanted && all.length === 1) title = { ok: '잘 돌고 있어요', bad: '문제가 있어요', off: '꺼져 있어요' }[all[0].level];
+  else if (count('bad')) title = `살펴볼 것이 ${count('bad')}개 있어요`;
+  else if (lost.length) title = `서버 ${lost.length}대의 상태를 읽지 못했어요`;
+  else if (count('off')) title = `고장 난 것은 없고, ${count('off')}개가 꺼져 있어요`;
+  else title = all.length ? '모두 잘 돌고 있어요' : '돌고 있는 컨테이너가 없어요';
+
+  const again = el('button', { type: 'button', className: 'plain', textContent: '다시 확인' });
+  again.onclick = async () => {
+    again.disabled = true;
+    try { card.replaceWith(serverCard({ ...await seop.serverLook(), asked })); } catch (err) {
+      again.disabled = false;
+      say(reply(err.message));
+    }
+  };
+  card.append(...[
+    el('h3', { textContent: title }),
+    asked && !asked.length && servers.length > 0 && el('p', { className: 'dim', textContent: '물어본 것을 목록에서 찾지 못해서 전체를 보여 드려요.' }),
+    ...seen.map(section),
+    el('footer', {}, el('span', { className: 'dim', textContent: `${clockText(at)}에 확인` }), again,
+      wanted && el('button', { type: 'button', className: 'plain', textContent: '전체 보기', onclick: () => card.replaceWith(serverCard({ servers, at, asked: null })) }),
+      el('button', { type: 'button', className: 'plain', textContent: '서버 화면', onclick: () => openPage('servers') })),
+  ].filter(Boolean));
+  return card;
+}
+
 /** 받은함을 열고 바로 새 메시지를 확인한다. */
 async function msCheck(echo = true) {
   if (echo) say(mine('Teams·메일 확인'));
@@ -127,7 +174,8 @@ async function answer(text) {
   if (out.kind === 'digest') return digestResult(text, out);
   const node = await commandResult(text, out);
   // 짧은 말은 헷갈릴 일이 없다. 길거나 알아듣지 못했을 때만 바꿀 길을 보여 준다
-  if (out.kind === 'todo' || out.kind === 'inbox' || (out.kind !== 'text' && text.length <= 40 && !text.includes('\n'))) return node;
+  const lost = out.kind === 'text' && !out.openSettings && !out.openServer;
+  if (out.kind === 'todo' || out.kind === 'inbox' || (!lost && text.length <= 40 && !text.includes('\n'))) return node;
   return pair(node, otherWay('시킨 게 아니라 받은 메시지예요', node, async () => digestResult(text, await seop.digest(text, S.today))));
 }
 
@@ -142,6 +190,7 @@ async function commandResult(text, out) {
     setTimeout(() => msCheck(false), 0);
     return reply('받은함에서 새 메시지를 확인할게요. 자동 확인이 켜져 있으면 따로 시키지 않아도 정리돼요.');
   }
+  if (out.kind === 'server') return serverCard(out);
   if (out.kind === 'todo') {
     S.todos = out.todos;
     paint();
@@ -150,6 +199,7 @@ async function commandResult(text, out) {
   const node = reply(out.text);
   if (out.openDaou) node.append(daouButton());
   if (out.openSettings) node.append(settingsButton());
+  if (out.openServer) node.append(el('button', { type: 'button', className: 'plain', textContent: '포테이너 열기', onclick: () => seop.openServer() }));
   return node;
 }
 

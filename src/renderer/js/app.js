@@ -25,6 +25,8 @@ async function refresh() {
   $('status').textContent = settings.practice ? `${brain}, 연습 모드` : brain;
   $('status').title = model.server ? `사내 LLM 서버의 ${model.server} 모델로 읽어요` : model.current ? `내 PC의 ${model.current} 모델로 읽어요` : '모델 없이 규칙으로만 읽어요';
   $('status').classList.toggle('off', !model.server && !model.current);
+  $('try-server').hidden = !S.server.ready;
+  $('rail-servers').hidden = !S.server.ready; // 포테이너를 연결한 사람에게만 보인다
   look();
   scene.draw();
   paint();
@@ -49,6 +51,7 @@ function openPage(name) {
   const filled = name === 'settings' ? fillSettings() : paint();
   if (name === 'slips' || name === 'calendar') seop.follow();
   if (name === 'meet') loadMeet();
+  if (name === 'servers') loadServers();
   if (name === 'home') scene.draw();
   return filled; // 설정은 칸이 다 채워질 때까지 기다릴 수 있다
 }
@@ -105,6 +108,9 @@ async function fillSettings() {
   $('set-ms-client').value = settings.msClient;
   $('set-ms-watch').checked = settings.msWatch;
   paintMs();
+  $('set-portainer').value = settings.portainerUrl;
+  $('set-portainer-token').value = '';
+  paintServer();
   $('remind-help').textContent = '';
   $('seal-preview').textContent = sealText(settings.seal);
   $('set-model').replaceChildren(...(model.list.length
@@ -180,6 +186,40 @@ $('ms-logout').onclick = async () => {
   $('settings-error').textContent = '';
   try { await seop.msLogout(); await refresh(); paintMs(); toast('Microsoft에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
 };
+/** 포테이너 연결 상태 한 줄 */
+function paintServer(note) {
+  const { ready } = S.server;
+  $('server-connect').textContent = ready ? '새 토큰으로 연결' : '연결';
+  $('server-forget').hidden = !ready;
+  $('open-server').hidden = !S.settings.portainerUrl;
+  $('set-portainer-token').placeholder = ready ? '저장돼 있어요. 바꿀 때만 넣으세요' : 'ptr_로 시작하는 값';
+  $('server-state').textContent = note || (ready ? '연결돼 있어요.' : '주소와 토큰을 적고 연결을 누르세요.');
+}
+/** 토큰을 확인하고 저장한다. 맞지 않으면 저장하지 않고 이유를 던진다. */
+async function connectServer() {
+  const names = await seop.serverConnect($('set-portainer').value, $('set-portainer-token').value);
+  $('set-portainer-token').value = '';
+  await refresh();
+  return names.length ? `연결됐어요. 왼쪽 메뉴에 서버가 생겼어요. 볼 수 있는 서버: ${names.join(', ')}` : '연결됐지만 이 계정으로 볼 수 있는 도커 서버가 없어요. 포테이너 권한을 확인해 주세요.';
+}
+$('server-connect').onclick = async () => {
+  $('settings-error').textContent = '';
+  $('server-connect').disabled = true;
+  $('server-state').textContent = '확인하고 있어요.';
+  let note;
+  try { note = await connectServer(); } catch (err) { note = err.message; }
+  $('server-connect').disabled = false;
+  paintServer(note);
+};
+$('server-forget').onclick = async () => {
+  await seop.serverForget();
+  Object.assign(srv, { servers: null, at: 0, error: '' });
+  await refresh();
+  paintServer('연결을 끊고 이 PC에 저장한 토큰을 지웠어요. 포테이너의 Access tokens에서도 지우면 완전히 못 쓰게 돼요.');
+};
+$('open-server').onclick = async () => {
+  try { await seop.openServer(); } catch (err) { $('settings-error').textContent = err.message; }
+};
 $('test-remind').onclick = async () => {
   const out = await seop.testReminder().catch(() => 'off');
   $('remind-help').textContent = out === 'off'
@@ -194,11 +234,12 @@ $('settings-form').addEventListener('submit', async (event) => {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
     practice: $('set-practice').checked, daouUrl: $('set-url').value, genUrl: $('set-gen').value, llmUrl: $('set-llm').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
-    msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value, msWatch: $('set-ms-watch').checked,
+    msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value, msWatch: $('set-ms-watch').checked, portainerUrl: $('set-portainer').value,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {
     await seop.saveSettings(patch);
+    if ($('set-portainer-token').value.trim()) await connectServer(); // 토큰을 넣고 연결 대신 저장을 눌러도 된다
     await fillSettings();
     toast('저장했어요');
   } catch (err) {

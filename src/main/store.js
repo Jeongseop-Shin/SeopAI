@@ -29,7 +29,7 @@ const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
   remind: 10, msTenant: '', msClient: '', msWatch: true, meetModel: 'accurate',
-  genUrl: '', llmUrl: '',
+  genUrl: '', llmUrl: '', portainerUrl: '',
 };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -65,6 +65,17 @@ function cleanLlmUrl(value) {
   return url.origin;
 }
 
+/** 포테이너 주소. 토큰이 그대로 실려 가므로 https만 받고, http는 사내 IP 주소일 때만 받는다. */
+function cleanPortainerUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  let url = null;
+  try { url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`); } catch { /* 아래에서 알린다 */ }
+  if (!url || !['http:', 'https:'].includes(url.protocol)) throw new Error('포테이너 주소를 다시 확인하세요.');
+  if (url.protocol === 'http:' && !isPrivate(url.hostname)) throw new Error('포테이너 주소는 https로 시작해야 해요. 토큰이 새지 않게 막아 뒀어요.');
+  return url.origin + url.pathname.replace(/\/+$/, ''); // 화면 주소를 복사하면 뒤에 붙는 #!/home은 버린다
+}
+
 function cleanUrl(value) {
   const text = String(value || '').trim();
   if (!text) return '';
@@ -88,6 +99,7 @@ const settings = {
     }
     if ('genUrl' in patch) next.genUrl = cleanGenUrl(patch.genUrl);
     if ('llmUrl' in patch) next.llmUrl = cleanLlmUrl(patch.llmUrl);
+    if ('portainerUrl' in patch) next.portainerUrl = cleanPortainerUrl(patch.portainerUrl);
     if ('model' in patch) next.model = String(patch.model || '');
     if ('seal' in patch) next.seal = String(patch.seal || '').trim().slice(0, 4) || DEFAULTS.seal;
     if ('workStart' in patch) next.workStart = validTime(patch.workStart);

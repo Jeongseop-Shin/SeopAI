@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readCommand, readMessage, readTodo, pickRooms, kindOf, withoutAsk } = require('../src/main/interpret');
+const { readCommand, readMessage, readTodo, pickRooms, pickServers, kindOf, withoutAsk } = require('../src/main/interpret');
 
 const base = '2026-12-16';
 const work = { workStart: '09:00', workEnd: '18:00', lunchStart: '12:00', lunchEnd: '13:00', halfAt: '' };
@@ -228,4 +228,36 @@ test('메시지 위에 덧붙인 "정리해줘"는 빼고 읽는다', () => {
   assert.equal(withoutAsk('이거 정리해줘\n내일까지 회신 부탁드립니다.'), '내일까지 회신 부탁드립니다.');
   assert.equal(withoutAsk('할 일 뽑아줘:\n\n내일까지 회신'), '내일까지 회신');
   assert.equal(withoutAsk('내일까지 회신 부탁드립니다.\n자료도 주세요'), '내일까지 회신 부탁드립니다.\n자료도 주세요');
+});
+
+test('서버 상태를 묻는 말', async () => {
+  const never = async () => { throw new Error('모델을 부르면 안 된다'); };
+  for (const text of ['서버 상태 어때?', '지금 서버 괜찮아?', '도커 컨테이너 죽은 거 있어?', '포테이너 확인해줘', '메일 서버 살아 있는지 확인해줘']) {
+    const r = await cmd(text);
+    assert.deepEqual([r.intent, r.unsupported], ['server', undefined], text);
+  }
+  assert.equal((await cmd('서버 상태 어때?', never)).intent, 'server');
+  // 켜고 끄는 말은 알아듣기만 하고 하지 않는다
+  for (const text of ['웹 서버 재시작해줘', '서버 꺼줘', '컨테이너 중지해줘']) assert.equal((await cmd(text)).unsupported, 'control', text);
+  // 다른 일이 먼저인 말
+  assert.equal((await cmd('내일 3시 서버 상태 공유 회의실 잡아줘')).intent, 'room');
+  assert.equal((await cmd('할 일에 서버 상태 확인 추가해줘')).intent, 'todo');
+  assert.equal((await cmd("김하나한테 팀즈로 '서버 상태 확인해 주세요' 보내줘")).intent, 'teams');
+  assert.equal((await cmd('팀즈랑 메일 확인해줘')).intent, 'inbox');
+  // "서버"라는 말이 없으면 모델이 가린다
+  assert.equal((await cmd('위키 죽었어?', async () => ({ intent: 'server' }))).intent, 'server');
+});
+
+test('물어본 컨테이너는 모델이 목록에서 고른다', async () => {
+  const items = [{ server: 'main', name: 'web', group: 'demo', image: 'nginx' }, { server: 'main', name: 'maria', group: '', image: 'mariadb:11' }];
+  let job;
+  const ask = (out) => async (j) => { job = j; return out; };
+  const names = async (out) => (await pickServers('DB 살아 있어?', items, { ask: ask(out) }))?.map((i) => i.name) ?? null;
+  assert.deepEqual(await names({ scope: 'some', ids: [2, 99] }), ['maria']); // 목록에 없는 번호는 버린다
+  assert.match(job.user, /2\. maria \(서버: main, 묶음: 없음, 이미지: mariadb:11\)/);
+  assert.deepEqual(await names({ scope: 'some', ids: [] }), []);
+  assert.equal(await names({ scope: 'all', ids: [1] }), null);
+  assert.equal(await names({}), null);
+  assert.equal(await pickServers('DB', items, { ask: null }), null);
+  assert.equal(await pickServers('DB', items, { ask: async () => { throw new Error('꺼짐'); } }), null);
 });

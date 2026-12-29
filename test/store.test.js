@@ -58,6 +58,16 @@ test('AI 생성 서버 주소는 http도 받고 주소만 남긴다', () => {
   assert.equal(settings.save({ genUrl: '' }).genUrl, '');
 });
 
+test('포테이너 주소는 https나 사내 IP만 받는다', () => {
+  const save = (portainerUrl) => settings.save({ portainerUrl }).portainerUrl;
+  assert.equal(save('portainer.example/#!/home'), 'https://portainer.example');
+  assert.equal(save('https://portainer.example:9443/base/'), 'https://portainer.example:9443/base');
+  assert.equal(save('http://192.168.0.9:9000'), 'http://192.168.0.9:9000');
+  assert.throws(() => save('http://portainer.example'), /https/);
+  assert.throws(() => save('ftp://portainer.example'), /포테이너/);
+  assert.equal(save(''), '');
+});
+
 test('LLM 서버는 사내 주소만 받는다', () => {
   assert.equal(settings.get().llmUrl, '');
   const save = (llmUrl) => settings.save({ llmUrl }).llmUrl;

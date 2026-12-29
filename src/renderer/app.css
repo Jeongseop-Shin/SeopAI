@@ -89,7 +89,7 @@ button:disabled { cursor: default; opacity: .55; }
 .go:hover:enabled { background: var(--go-over); }
 .plain { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
 .plain:hover:enabled { background: var(--soft); color: var(--ink); }
-input[type=text], input[type=date], input[type=time], input[type=number], select, textarea {
+input[type=text], input[type=password], input[type=date], input[type=time], input[type=number], select, textarea {
   border: 1.5px solid var(--line); border-radius: 9px; background: var(--paper); padding: 7px 10px; min-width: 0;
 }
 input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margin: 0; flex: none; }
@@ -512,6 +512,72 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .found label small { display: block; font-weight: 500; opacity: .8; }
 .found .dim { margin: 10px 0; color: inherit; opacity: .8; }
 .found .go { width: 100%; }
+
+.servers { flex: none; padding: 16px 18px 10px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--paper); }
+.servers h3 { font-size: 19px; font-weight: 850; letter-spacing: -.02em; }
+.servers section { margin-top: 12px; }
+.servers h4 { margin: 0 0 6px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font-size: 14px; font-weight: 750; }
+.servers h4 small { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.servers details { margin: 0; }
+.servers li { --c: var(--leave); position: relative; padding: 7px 0 7px 18px; border-top: 1px solid var(--line); }
+.servers li::before { content: ''; position: absolute; left: 2px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.servers li.bad { --c: var(--bad); }
+.servers li.off { --c: transparent; }
+.servers li.off::before { border: 1.5px solid var(--ink-2); }
+.servers li b { display: block; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.servers li span { display: block; font-size: 13px; color: var(--ink-2); }
+.servers li.bad span { color: var(--bad); }
+.servers summary { padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.servers footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 6px; }
+.servers footer .dim { margin-right: auto; }
+
+/* 서버 화면 */
+.srv .page-head { padding: 26px 20px 8px 32px; max-width: 1028px; }
+.srv-note { padding: 0 32px 12px; font-size: 14px; color: var(--ink-2); }
+.srv-note.error { color: var(--bad); }
+.srv-note:empty { display: none; }
+#srv-body { container-type: inline-size; padding: 0 32px 48px; max-width: 1040px; }
+.srv-tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1.5px solid var(--line); }
+.srv-tabs:empty { display: none; }
+.srv-tabs button { margin-bottom: -1.5px; padding: 8px 0 10px; border-radius: 0; border-bottom: 2.5px solid transparent; font-weight: 650; color: var(--ink-2); }
+.srv-tabs button:hover { color: var(--ink); }
+.srv-tabs [aria-pressed=true] { border-color: var(--ink); color: var(--ink); font-weight: 800; }
+.srv-tabs i { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: var(--paper); font-size: 11.5px; font-style: normal; font-weight: 800; line-height: 18px; text-align: center; vertical-align: 1px; }
+.srv-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 0 -12px; }
+.srv-filter input { width: 180px; height: 36px; margin-left: 12px; }
+.srv-levels button { font-size: 14px; font-weight: 650; color: var(--ink-2); white-space: nowrap; }
+.srv-levels button:hover { color: var(--ink); }
+.srv-levels small { margin-left: 5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.srv-levels .bad { color: var(--bad); }
+.srv-levels [aria-pressed=true] { background: var(--soft); color: var(--ink); }
+#srv-list section { margin-top: 22px; }
+#srv-list h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0 0 10px; }
+#srv-list h2 small { font-weight: 500; color: var(--ink-2); }
+.srv-groups { border-radius: 14px; background: var(--paper); border: 1.5px solid var(--line); }
+.srv-group { display: grid; grid-template-columns: 148px minmax(0, 1fr); padding: 8px 8px 8px 18px; }
+.srv-group + .srv-group { border-top: 1px solid var(--line); }
+.srv-group h3 { padding: 8px 12px 0 0; font-size: 13.5px; font-weight: 650; color: var(--ink-2); overflow-wrap: anywhere; }
+.srv-group.bad h3 { color: var(--bad); font-weight: 800; }
+.srv-group li { --c: var(--leave); }
+.srv-group li.bad { --c: var(--bad); }
+.srv-group li.off { --c: var(--ink-2); }
+.srv-group li > button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 12px; text-align: left; }
+.srv-group li > button:hover, .srv-group [aria-expanded=true] { background: var(--bg); }
+.srv-group li i { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.srv-group li.off i { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+.srv-group li b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.srv-group li.off b { color: var(--ink-2); }
+.srv-group li small { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.srv-group li span { flex: none; max-width: 60%; margin-left: auto; font-size: 13.5px; color: var(--ink-2); text-align: right; }
+.srv-group li.bad span { color: var(--bad); }
+.srv-group dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin: 0 0 6px; padding: 8px 12px 12px 30px; border-radius: 0 0 8px 8px; background: var(--bg); }
+.srv-group [aria-expanded=true] { border-radius: 8px 8px 0 0; }
+.srv-group dt { font-size: 12.5px; color: var(--ink-2); }
+.srv-group dd { margin: 0; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; user-select: text; }
+@container (max-width: 620px) {
+  .srv-group { grid-template-columns: minmax(0, 1fr); padding-left: 8px; }
+  .srv-group h3 { padding: 4px 12px 2px; }
+}
 
 @media (min-width: 1500px) { body { grid-template-columns: 76px minmax(0, 1fr) 420px; } .under { grid-template-columns: minmax(0, 1fr) 280px; } }
 @media (max-width: 1160px) {

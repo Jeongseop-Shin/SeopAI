@@ -21,6 +21,7 @@ module.exports = {
   toldFile: () => path.join(home(), 'reminded.json'),
   loginFile: () => path.join(home(), 'daou-login.bin'),
   msLoginFile: () => path.join(home(), 'ms-login.bin'),
+  portainerFile: () => path.join(home(), 'portainer.bin'),
   msFile: () => path.join(home(), 'ms.json'),
   inboxFile: () => path.join(home(), 'inbox.json'),
   meetingsDir: () => path.join(home(), 'meetings'),

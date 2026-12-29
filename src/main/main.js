@@ -12,11 +12,12 @@ const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
 const { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
-const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms, kindOf, withoutAsk } = require('./interpret');
+const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms, pickServers, kindOf, withoutAsk } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
 const { createGen } = require('./gen');
+const { createPortainer } = require('./portainer');
 const update = require('./update');
 const { createLogin } = require('./ms/login');
 const { createGraph } = require('./ms/graph');
@@ -285,14 +286,15 @@ async function switchOver() {
 
 // ---------------------------------------------------------------- Microsoft 365 (Teams, 메일)
 
+// 다우오피스 로그인처럼 이 PC 계정에 묶인 암호(Windows는 DPAPI, Mac은 키체인)로 잠근다
+const lock = {
+  can: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: (text) => safeStorage.encryptStringAsync(text),
+  decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
+};
 const msLogin = createLogin({
   file: paths.msLoginFile(),
-  // 다우오피스 로그인처럼 이 PC 계정에 묶인 암호(Windows는 DPAPI, Mac은 키체인)로 잠근다
-  lock: {
-    can: () => safeStorage.isAsyncEncryptionAvailable(),
-    encrypt: (text) => safeStorage.encryptStringAsync(text),
-    decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
-  },
+  lock,
   open: (url) => shell.openExternal(url),
 });
 /** 설정에 적힌 앱 등록 ID. 없으면 오류 */
@@ -486,6 +488,23 @@ async function brain() {
 
 const asker = async () => (await brain())?.ask || null;
 
+// ---------------------------------------------------------------- 서버 상태 (포테이너, 보기만)
+
+const portainer = createPortainer({ file: paths.portainerFile(), lock });
+const serverLook = async () => ({ servers: await portainer.look(settings.get().portainerUrl), at: Date.now() });
+
+/** 서버 상태를 읽고, 특정한 것을 물었으면 모델이 어느 컨테이너인지 고른다. */
+async function serverAnswer(text, model) {
+  const { portainerUrl } = settings.get();
+  if (!(await portainer.ready(portainerUrl))) {
+    return { kind: 'text', text: '서버 상태를 보려면 설정 > 서버 상태에서 포테이너를 먼저 연결해 주세요.', openSettings: true };
+  }
+  const now = await serverLook();
+  const items = now.servers.flatMap((s) => s.items.map((i) => ({ ...i, server: s.name })));
+  const picked = await pickServers(text, items, { ask: model });
+  return { kind: 'server', ...now, asked: picked && picked.map((i) => ({ server: i.server, name: i.name })) };
+}
+
 /** 도장을 기다리는 신청. 여기 없는 신청은 승인할 수 없다. */
 const pending = new Map();
 
@@ -494,7 +513,8 @@ const UNSUPPORTED = {
   ask: '조회는 아직 못 해요. 다우오피스에서 확인해 주세요.',
   mail: '메일을 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
   teams: 'Teams나 메일로 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
-  other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기를 할 수 있어요. 받은 메시지는 그대로 붙여넣으면 할 일을 뽑아요.',
+  control: '서버는 보기만 할 수 있어요. 켜고 끄는 건 포테이너에서 해 주세요.',
+  other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기, 서버 상태 보기를 할 수 있어요. 받은 메시지는 그대로 붙여넣으면 할 일을 뽑아요.',
 };
 
 /**
@@ -512,6 +532,11 @@ async function ask(text, sure) {
     return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
   }
   if (read.intent === 'inbox') return { kind: 'inbox' };
+  if (read.intent === 'server') {
+    return read.unsupported
+      ? { kind: 'text', text: UNSUPPORTED.control, openServer: Boolean(settings.get().portainerUrl) }
+      : serverAnswer(text.slice(0, 200), model);
+  }
   if (read.intent === 'teams' || read.intent === 'mailsend') {
     if (!(await msState()).account) return { kind: 'text', text: UNSUPPORTED.teams, openSettings: true };
     if (read.intent === 'mailsend') return { kind: 'slip', slip: openSlip('mail', { ...read.fields, reply: false }, read.notes) };
@@ -803,6 +828,7 @@ const api = {
   state: async () => ({
     today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(),
     ms: { ...await msState(), watch: watch.state() }, inbox: inbox.list(), ...daouState(),
+    server: { ready: await portainer.ready(settings.get().portainerUrl) },
   }),
   ask: (text, sure) => ask(String(text).slice(0, 20000), sure === true),
   digest: async (text, received) => readMessage(withoutAsk(String(text).slice(0, 20000)), {
@@ -866,6 +892,16 @@ const api = {
   openDaou: () => { live.show(settings.get().daouUrl); },
   openGen: () => gen.open(settings.get().genUrl),
   browseGen: () => gen.browse(settings.get().genUrl),
+  /** 포테이너 주소와 토큰을 확인하고 저장한다. 토큰은 화면으로 돌려주지 않는다. */
+  serverConnect: async (url, token) => portainer.connect(settings.save({ portainerUrl: url }).portainerUrl, token),
+  serverForget: () => { portainer.forget(); },
+  serverLook: () => serverLook(),
+  serverUsage: (server, id) => portainer.usage(settings.get().portainerUrl, Number(server), String(id)),
+  openServer: () => {
+    const { portainerUrl } = settings.get();
+    if (!portainerUrl) throw new Error('설정 > 서버 상태에 포테이너 주소를 먼저 적어 주세요.');
+    shell.openExternal(portainerUrl);
+  },
   msLogin: () => msSignIn(),
   msCancel: () => { msLogin.cancel(); },
   msLogout: async () => {
