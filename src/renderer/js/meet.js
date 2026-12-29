@@ -36,8 +36,9 @@ async function openMic(deviceId, onChunk) {
     audio: {
       deviceId: deviceId ? { exact: deviceId } : undefined,
       channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true,
+      // 통화용 처리는 끈다. 멀리 앉은 사람의 말을 잡음으로 보고 지우거나, 스피커로 나오는 상대방 말을 지운다
+      echoCancellation: false,
+      noiseSuppression: false,
       autoGainControl: true,
     },
   });
@@ -173,7 +174,7 @@ function paintMeet() {
 }
 
 const modelOf = (id) => MEET.state?.models.find((m) => m.id === id);
-const modelName = (id) => modelOf(id)?.label || '';
+const modelName = (id) => MEET.state?.names?.[id] || modelOf(id)?.label || ''; // 지난 회의에는 이제 못 고르는 모델도 있다
 const mb = (bytes) => `${Math.round(bytes / 1e6)}MB`;
 const bar = (pct) => {
   const i = el('i');
@@ -349,6 +350,7 @@ async function startMeeting(event) {
   }
   $('meet-start-error').textContent = '';
   $('meet-go').disabled = true;
+  $('meet-go-text').textContent = '모델 여는 중…';
   try {
     MEET.early = [];
     MEET.sent = 0;
@@ -376,6 +378,8 @@ async function startMeeting(event) {
     $('meet-start-error').textContent = err.message;
   } finally {
     $('meet-go').disabled = false;
+    if (!MEET.open) paintModels();
+    else $('meet-go-text').textContent = '받아 적기 시작';
   }
 }
 

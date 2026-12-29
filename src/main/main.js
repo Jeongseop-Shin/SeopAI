@@ -3,7 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
   app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage, powerMonitor, powerSaveBlocker, session, net,
-  systemPreferences,
+  systemPreferences, utilityProcess,
 } = require('electron');
 
 const paths = require('./paths');
@@ -22,6 +22,7 @@ const { createLogin } = require('./ms/login');
 const { createGraph } = require('./ms/graph');
 const { createWatch } = require('./ms/watch');
 const { createEngine } = require('./meet/engine');
+const { createEar } = require('./meet/ear');
 const { createMeetings } = require('./meet/meetings');
 const { createAutostart } = require('./autostart');
 
@@ -130,7 +131,7 @@ app.whenReady().then(async () => {
 app.on('second-instance', (_, argv) => { if (!argv.includes('--hidden')) show(); });
 app.on('activate', () => show()); // Mac: Dock 아이콘을 누르면 창을 연다
 app.on('before-quit', () => { quitting = true; });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); ear.close(); });
 
 // ---------------------------------------------------------------- 새 버전
 
@@ -704,6 +705,7 @@ async function approve(id, fields) {
 // ------------------------------------------------------------------ 회의록
 
 const engine = createEngine({ dir: paths.modelsDir(), get: (url, opts) => net.fetch(url, opts) });
+const ear = createEar({ dir: paths.modelsDir(), fork: (file) => utilityProcess.fork(file, [], { serviceName: 'SeopAI 받아 적기' }) });
 const tellMeet = (event) => {
   if (win && !win.isDestroyed()) win.webContents.send('meet', event);
   trayMenu();
@@ -733,7 +735,7 @@ function trayMenu() {
 }
 const meetings = createMeetings({
   dir: paths.meetingsDir(),
-  recognizer: (model) => engine.create(model),
+  hear: (model) => ear.open(model),
   summarize: async (lines, { before, all, base }) => readMeeting(lines, { base, before, all, ask: await asker() }),
   answer: async (question, lines) => askMeeting(question, lines, { ask: await asker() }),
   send: tellMeet,
@@ -742,7 +744,7 @@ const meetings = createMeetings({
 });
 let awake = null;
 const meetState = () => ({
-  models: engine.list(), chosen: settings.get().meetModel, installed: engine.installed(),
+  models: engine.list(), names: engine.names(), chosen: settings.get().meetModel, installed: engine.installed(),
   current: meetings.current(), list: meetings.list(),
 });
 // 소리는 invoke가 아니라 send로 받는다. 0.1초마다 오기 때문에 답을 기다리지 않는다.
@@ -886,10 +888,10 @@ const api = {
     await engine.download(model, (got, total) => tellMeet({ type: 'model', model, got, total }));
     return meetState();
   },
-  meetStart: (title, model) => {
-    const chosen = ['base', 'large'].includes(model) ? model : 'base';
+  meetStart: async (title, model) => {
+    const chosen = model === 'light' ? 'light' : 'accurate';
     try { settings.save({ meetModel: chosen }); } catch { /* 다른 설정이 덜 채워져 있어도 회의는 시작한다. 다음에 기억만 못 한다 */ }
-    const m = meetings.start({ title, model: chosen });
+    const m = await meetings.start({ title, model: chosen });
     awake = powerSaveBlocker.start('prevent-app-suspension'); // 회의 중에 PC가 잠들지 않게
     return m;
   },

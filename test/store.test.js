@@ -59,7 +59,8 @@ test('AI 생성 서버 주소는 http도 받고 주소만 남긴다', () => {
 });
 
 test('회의록 음성 모델은 둘 중 하나만', () => {
-  assert.equal(settings.get().meetModel, 'base');
-  assert.equal(settings.save({ meetModel: 'large' }).meetModel, 'large');
-  assert.equal(settings.save({ meetModel: '../../x' }).meetModel, 'base');
+  assert.equal(settings.get().meetModel, 'accurate');
+  assert.equal(settings.save({ meetModel: 'light' }).meetModel, 'light');
+  assert.equal(settings.save({ meetModel: '../../x' }).meetModel, 'accurate');
+  assert.equal(settings.save({ meetModel: 'large' }).meetModel, 'accurate'); // 이제 없는 예전 모델
 });

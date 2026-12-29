@@ -8,7 +8,6 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { createTranscriber } = require('./engine');
 
 const ROLL = 3 * 60 * 1000; // 회의 중 정리 간격
 const ROLL_LINES = 3; // 새 문장이 이만큼은 있어야 다시 정리한다
@@ -28,12 +27,12 @@ function pieces(lines) {
 
 /**
  * @param dir 회의 파일을 둘 폴더
- * @param recognizer (model) => { recognizer, tail } (엔진의 create)
+ * @param hear (model) => Promise<(on) => 받아 적기> (ear.js의 open). 모델을 여느라 몇 초 걸린다
  * @param summarize (lines, { before, all, base }) => 정리
  * @param answer (question, lines) => 답
  * @param send (event) 화면에 알린다
  */
-function createMeetings({ dir, recognizer, summarize, answer, send, newId, now = Date.now, today }) {
+function createMeetings({ dir, hear, summarize, answer, send, newId, now = Date.now, today }) {
   const file = (id) => path.join(dir, `${String(id).replace(/[^\w-]/g, '')}.json`);
   const read = (id) => { try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch { return null; } };
   function write(m) {
@@ -43,6 +42,7 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
   }
 
   let live = null; // { m, tx, paused, rolled, rolling, timer }
+  let opening = false; // 모델을 여는 중
 
   /** 지난 회의 목록. 기록 본문은 빼고 가볍게. */
   function list() {
@@ -97,10 +97,13 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
     current: () => (live ? { ...live.m, live: brief() } : null),
 
     /** 받아 적기 시작 */
-    start({ title, model = 'base' }) {
-      if (live) throw new Error('이미 받아 적고 있어요.');
-      const made = recognizer(model);
-      const tx = createTranscriber(made.recognizer, {
+    async start({ title, model = 'accurate' }) {
+      if (live || opening) throw new Error('이미 받아 적고 있어요.');
+      opening = true;
+      let listen;
+      try { listen = await hear(model); } finally { opening = false; }
+      let told = false;
+      const tx = listen({
         partial: (text) => tell('partial', { text }),
         line: (l) => {
           if (!live) return;
@@ -108,7 +111,12 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
           write(live.m); // 꺼져도 남게 바로 적는다
           tell('line', { line: l });
         },
-      }, { tail: made.tail });
+        trouble: (err) => {
+          if (told) return; // 문장마다 되풀이하지 않는다
+          told = true;
+          tell('error', { message: `받아 적다가 문제가 생겼어요. ${err.message}` });
+        },
+      });
       const m = {
         id: newId(),
         title: String(title || '').trim().slice(0, 80) || `${today().slice(5).replace('-', '월 ')}일 회의`,
@@ -176,9 +184,10 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
       const cur = live;
       cur.stopping = true;
       clearInterval(cur.timer);
-      cur.tx.finish(); // 끝내기 직전 말까지 확정한다
       cur.m.endedAt = now();
       cur.m.seconds = Math.round(cur.tx.seconds());
+      tell('state');
+      await cur.tx.finish(); // 끝내기 직전 말과 밀린 문장까지 확정한다
       cur.m.status = 'done';
       write(cur.m);
       tell('state');
@@ -252,7 +261,7 @@ function createMeetings({ dir, recognizer, summarize, answer, send, newId, now =
       fs.rmSync(file(id), { force: true });
     },
 
-    busy: () => Boolean(live),
+    busy: () => Boolean(live || opening),
   };
 }
 
