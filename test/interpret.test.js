@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readCommand, readMessage, readTodo } = require('../src/main/interpret');
+const { readCommand, readMessage, readTodo, pickRooms } = require('../src/main/interpret');
 
 const base = '2026-12-16';
 const work = { workStart: '09:00', workEnd: '18:00', lunchStart: '12:00', lunchEnd: '13:00', halfAt: '' };
@@ -184,4 +184,18 @@ test('메일 보내기: 받는 사람, 제목, 내용', async () => {
   const m = await cmd('박두리 프로님께 메일로 회의록 공유한다고 보내줘', ask);
   assert.deepEqual(m.fields, { to: '박두리', subject: '회의록 공유', text: '회의록 공유드립니다.' });
   assert.equal((await cmd('김대리한테 메일 보내줘')).notes.length, 1);
+});
+
+test('회의실 고르기: 모델이 고른 번호 중 목록에 있는 것만 쓴다', async () => {
+  const items = ['가나홀(B2F)', 'Focus Room(3F)', '다라룸 1'].map((name, id) => ({ id, name }));
+  let job = null;
+  const ask = (rooms) => async (j) => { job = j; return { rooms }; };
+  const ids = async (rooms) => (await pickRooms('포커스룸 3시', items, { ask: ask(rooms) })).map((i) => i.id);
+  assert.deepEqual(await ids([2]), [1]);
+  assert.match(job.user, /2\. Focus Room\(3F\)[\s\S]*<요청>포커스룸 3시<\/요청>/);
+  assert.deepEqual(await ids([3, 1, 9, 0, 'x']), [0, 2]);
+  assert.deepEqual(await ids([]), []);
+  assert.equal(await pickRooms('포커스룸', items, { ask: null }), null);
+  assert.equal(await pickRooms('포커스룸', items, { ask: async () => { throw new Error('꺼짐'); } }), null);
+  assert.equal(await pickRooms('포커스룸', items, { ask: async () => ({}) }), null);
 });

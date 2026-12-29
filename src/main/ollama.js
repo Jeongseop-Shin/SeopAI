@@ -1,17 +1,17 @@
 'use strict';
 /**
- * 내 PC의 Ollama와 대화한다.
+ * Ollama와 대화한다. 내 PC의 Ollama가 기본이고, 설정에 적은 사내 LLM 서버에도 물을 수 있다(connect).
  *
  * Ollama 목록에는 외부 서버에서 도는 클라우드 모델도 섞여 나온다.
  * 회사 메시지가 밖으로 나가지 않도록 그런 모델은 여기서 걸러 낸다.
  */
-const BASE = process.env.SEOPAI_OLLAMA_URL || 'http://127.0.0.1:11434';
+const LOCAL = process.env.SEOPAI_OLLAMA_URL || 'http://127.0.0.1:11434';
 
 const isCloud = (m) => Boolean(m.remote_host || m.remote_model) || /[:-]cloud$/i.test(m.name || '');
 const isEmbedding = (m) => /embed|bge-|minilm/i.test(m.name || '');
 
-async function models() {
-  const res = await fetch(`${BASE}/api/tags`, { signal: AbortSignal.timeout(2500) });
+async function modelsAt(base) {
+  const res = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(2500) });
   if (!res.ok) throw new Error(`Ollama 응답 ${res.status}`);
   const { models: list = [] } = await res.json();
   return list.filter((m) => !isCloud(m) && !isEmbedding(m)).map((m) => m.name);
@@ -67,9 +67,9 @@ async function readUntilJson(res, onFirst) {
 }
 
 /** 답하기 전에 길게 생각하는 모델인지. 알 수 없으면 아니라고 본다. */
-async function canThink(model) {
+async function canThink(base, model) {
   try {
-    const res = await fetch(`${BASE}/api/show`, {
+    const res = await fetch(`${base}/api/show`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       signal: AbortSignal.timeout(2500),
@@ -82,14 +82,17 @@ async function canThink(model) {
   }
 }
 
-/** @param onTiming 걸린 시간을 받을 함수. { total, first } 초 단위 */
-async function askJson({ model, system, user, schema, timeout = 90000, onTiming = () => {} }) {
+/**
+ * @param server 여럿이 쓰는 서버인지. 문맥 크기를 요청마다 다르게 달라고 하면 모델을 다시 올리므로 서버가 정한 크기를 쓴다.
+ * @param onTiming 걸린 시간을 받을 함수. { total, first } 초 단위
+ */
+async function askAt(base, server, { model, system, user, schema, timeout = 90000, onTiming = () => {} }) {
   // 목록에 없는 모델(클라우드 모델 포함)로는 아무것도 보내지 않는다.
-  if (!(await models()).includes(model)) throw new Error('설치된 로컬 모델이 아니에요.');
-  const think = await canThink(model);
+  if (!(await modelsAt(base)).includes(model)) throw new Error(server ? '서버에 없는 모델이에요.' : '설치된 로컬 모델이 아니에요.');
+  const think = await canThink(base, model);
   const began = Date.now();
   let first = 0;
-  const res = await fetch(`${BASE}/api/chat`, {
+  const res = await fetch(`${base}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     signal: AbortSignal.timeout(timeout),
@@ -102,7 +105,7 @@ async function askJson({ model, system, user, schema, timeout = 90000, onTiming 
       options: {
         temperature: 0,
         num_predict: 2048, // 답을 끝내지 못하고 계속 쓰는 경우를 막는다
-        num_ctx: user.length > 4000 ? 24576 : 8192, // 모자라면 긴 메시지의 앞부분이 잘린다
+        ...(!server && { num_ctx: user.length > 4000 ? 24576 : 8192 }), // 모자라면 긴 메시지의 앞부분이 잘린다
       },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     }),
@@ -113,4 +116,37 @@ async function askJson({ model, system, user, schema, timeout = 90000, onTiming 
   return out;
 }
 
-module.exports = { models, askJson, pickJson };
+/** Ollama 한 곳과의 연결 */
+const connect = (base, { server = false } = {}) => ({
+  models: () => modelsAt(base),
+  askJson: (job) => askAt(base, server, job),
+});
+
+/**
+ * 서버 모델에 먼저 묻고, 서버가 답하지 못하면 이 PC 모델에 묻는다.
+ * @param far, near { model, ask } 또는 null
+ * @returns { ask, by } by()는 마지막에 답한 모델. 둘 다 없으면 null
+ */
+function serverFirst(far, near) {
+  if (!far && !near) return null;
+  let last = null;
+  const use = async (one, server, job) => {
+    const out = await one.ask(job);
+    last = { model: one.model, server };
+    return out;
+  };
+  return {
+    by: () => last,
+    async ask(job) {
+      if (!far) return use(near, false, job);
+      try {
+        return await use(far, true, job);
+      } catch (err) {
+        if (!near) throw err;
+        return use(near, false, job);
+      }
+    },
+  };
+}
+
+module.exports = { ...connect(LOCAL), connect, serverFirst, pickJson };

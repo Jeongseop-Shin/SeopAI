@@ -2,7 +2,7 @@
 /**
  * 사람이 쓴 문장을 앱이 처리할 수 있는 값으로 바꾼다.
  *
- * 순서: 규칙이 먼저 읽고, 로컬 모델은 규칙이 못 채운 칸만 채운다.
+ * 순서: 규칙이 먼저 읽고, 모델은 규칙이 못 채운 칸만 채운다.
  * 모델이 꺼져 있어도 기본 기능은 그대로 돌아간다.
  */
 const when = require('../shared/when');
@@ -112,7 +112,7 @@ subject: 메일을 보내는 요청일 때만, 내용을 짧게 줄인 메일 �
 요청에 없는 내용은 절대 지어내지 않는다.
 형식: {"intent":"room","date_text":"","time_text":"","title":"","reason":"","to":"","message":"","subject":""}`;
 
-/** @param ask 로컬 모델 호출 함수. 모델을 안 쓰면 null */
+/** @param ask 모델 호출 함수. 모델을 안 쓰면 null */
 async function readCommand(text, { base, ask, work }) {
   const todo = todoRequest(text);
   if (todo) return { intent: 'todo', todo: readTodo(todo, base) };
@@ -383,6 +383,34 @@ async function readIncoming(text, { base, ask, who = '' }) {
   };
 }
 
+// ---------------------------------------------------------- 회의실 고르기
+
+const ROOMS_SCHEMA = { type: 'object', properties: { rooms: { type: 'array', items: { type: 'integer' } } }, required: ['rooms'] };
+const ROOMS_SYSTEM = `너는 회의실 예약 요청을 읽고, 사용자가 말한 방을 방 목록에서 고른다. JSON으로만 답한다.
+rooms: 사용자가 말한 방의 번호. 맞는 방이 여럿이면 모두 적는다.
+- 영어 이름을 한글 발음으로 부르거나, 줄여 부르거나, 철자가 조금 틀려도 같은 방이다.
+- 이름 뒤에 번호를 말하지 않았으면 그 이름의 방을 모두 적는다. "2명", "3시"의 숫자는 방 번호가 아니다.
+- "소회의실", "3층"처럼 종류나 층으로 말하면 거기에 맞는 방을 모두 적는다.
+- "~ 말고"라고 한 방은 빼고, 나머지 조건에 맞는 방을 적는다.
+- 방을 말하지 않고 "회의실"이나 "방"이라고만 했으면 빈 배열. 인원이나 시간으로 짐작하지 않는다.
+- 말한 방이 목록에 없으면 빈 배열. 비슷하지 않은 방으로 대신하지 않는다.
+형식: {"rooms":[]}`;
+
+/**
+ * 글에서 말한 회의실을 모델이 목록에서 고른다. "포커스룸" -> Focus Room
+ * @returns 고른 방들(말한 방이 없으면 빈 배열). 모델이 없거나 답하지 못하면 null
+ */
+async function pickRooms(said, items, { ask }) {
+  if (!ask || !said || !items.length) return null;
+  try {
+    const list = items.map((i, n) => `${n + 1}. ${i.name}`).join('\n');
+    const out = await ask({ system: ROOMS_SYSTEM, user: `<방 목록>\n${list}\n</방 목록>\n<요청>${said}</요청>`, schema: ROOMS_SCHEMA, timeout: 20000 });
+    return Array.isArray(out?.rooms) ? items.filter((_, n) => out.rooms.includes(n + 1)) : null; // 목록에 있는 번호만 인정한다
+  } catch {
+    return null;
+  }
+}
+
 // ---------------------------------------------------------- 회의록
 
 const MEETING_SCHEMA = {
@@ -462,7 +490,7 @@ async function readMeeting(lines, { base, ask, before = null, all = lines }) {
 
 /** 회의 중에 기록을 보고 묻는 말에 답한다. 기록에 없으면 없다고 한다. */
 async function askMeeting(question, lines, { ask }) {
-  if (!ask) throw new Error('로컬 모델이 켜져 있어야 물어볼 수 있어요.');
+  if (!ask) throw new Error('LLM 서버나 로컬 모델이 켜져 있어야 물어볼 수 있어요.');
   const out = await ask({
     system: `너는 회의 기록을 보고 질문에 답하는 비서다. JSON으로만 답한다.
 기록은 음성 인식 결과라 틀린 글자가 있을 수 있다. 기록에 있는 내용만 근거로 한두 문장으로 답하고, 근거가 된 시각을 [12:05]처럼 붙인다.
@@ -499,4 +527,4 @@ function readTodo(text, base) {
   return { task: task.trim() || full, date, time };
 }
 
-module.exports = { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, teamsParts };
+module.exports = { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, teamsParts, pickRooms };

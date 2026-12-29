@@ -78,7 +78,7 @@ function mailCard(item) {
       item.replied && el('span', { className: 'replied', textContent: '답장함' })),
     item.kind === 'mail' && item.title && el('p', { className: 'subject', textContent: item.title }),
     el('h3', { textContent: item.summary || '(내용 없음)' }),
-    waiting && el('p', { className: 'reading', textContent: '로컬 모델이 읽고 있어요. 할 일과 답장 초안을 곧 채워요.' }),
+    waiting && el('p', { className: 'reading', textContent: '모델이 읽고 있어요. 할 일과 답장 초안을 곧 채워요.' }),
     el('div', { className: 'orig-wrap' }, orig, long && more),
     !waiting && item.todos.length > 0 && el('section', { className: 'part' },
       el('h4', { textContent: '할 일' }),

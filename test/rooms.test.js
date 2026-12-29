@@ -63,6 +63,7 @@ test('글에서 말한 회의실을 알아본다', () => {
   const ids = (said) => namedIn(list, said).map((i) => i.id).join('');
   assert.equal(ids('금요일 3시 가나홀 잡아줘'), '0');
   assert.equal(ids('다라룸1 내일 3시'), '1');
+  assert.deepEqual(namedIn([{ id: '7', assetId: '9', name: 'Focus Room(3F)' }], 'focus room 3시').map((i) => i.id), ['7']);
   assert.equal(ids('다라룸 10 예약'), '3');
   assert.equal(ids('다라룸 아무거나'), '123');
   assert.equal(ids('다라룸 2명 3시'), '123');
@@ -74,4 +75,7 @@ test('말한 회의실이 비었으면 그 방을, 찼으면 다른 방을 고�
   const said = '마바룸 3시';
   assert.deepEqual([toRooms(items, [], { ...want, said }).pick, toRooms(items, [], { ...want, said }).asked], ['9:3', ['9:3']]);
   assert.equal(toRooms(items, [at('3', '2026-12-18', '15:00', '16:00')], { ...want, said }).pick, '9:2');
+  // 모델이 고른 방이 있으면 글자보다 그것을 따른다
+  assert.deepEqual(toRooms(items, [], { ...want, said, named: [items[0]] }).asked, ['9:1']);
+  assert.deepEqual(toRooms(items, [], { ...want, said, named: [] }).asked, []);
 });

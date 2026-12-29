@@ -33,7 +33,7 @@ const sizeOf = (name) => (/소회의/.test(name) ? 0 : /대회의|대강당/.tes
 
 /** 부르는 이름. 가나홀(B2F-대회의실) -> 가나홀 */
 const shortName = (name) => name.split('(')[0].trim() || name;
-const squash = (s) => String(s || '').replace(/\s+/g, '');
+const squash = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
 /**
  * 글에서 콕 집어 말한 회의실들. "다라룸 1"은 그 방만, "다라룸"은 다라룸으로 시작하는 방 모두,
  * "소회의실"은 이름에 소회의실이 든 방 모두를 뜻한다.
@@ -55,10 +55,11 @@ function namedIn(items, said) {
 /**
  * 회의실마다 그 시간에 비었는지 표시하고, 인원에 맞는 빈 방 하나를 골라 둔다.
  * 이름에 소/중/대회의실이 있으면 4명까지 소, 8명까지 중, 그 위로 대를 먼저 고른다.
+ * @param want named는 모델이 고른 방들. 없으면 글에 적힌 이름을 그대로 찾는다.
  */
 function toRooms(items, reservations, want) {
   const { people } = want;
-  const asked = namedIn(items, want.said).map((i) => `${i.assetId}:${i.id}`);
+  const asked = (want.named || namedIn(items, want.said)).map((i) => `${i.assetId}:${i.id}`);
   const rooms = items.map((item) => {
     const clash = clashes(reservations, item.id, want);
     return { id: `${item.assetId}:${item.id}`, name: item.name, short: shortName(item.name), free: !clash.length, note: usedText(clash) };

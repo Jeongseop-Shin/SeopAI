@@ -29,7 +29,7 @@ const DEFAULTS = {
   practice: true, daouUrl: '', model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
   remind: 10, msTenant: '', msClient: '', msWatch: true, meetModel: 'accurate',
-  genUrl: '',
+  genUrl: '', llmUrl: '',
 };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,6 +47,21 @@ function cleanGenUrl(value) {
   let url = null;
   try { url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `http://${text}`); } catch { /* 아래에서 알린다 */ }
   if (!url || !['http:', 'https:'].includes(url.protocol)) throw new Error('AI 생성 서버 주소를 다시 확인하세요.');
+  return url.origin;
+}
+
+/** 이 PC나 사설망(사내) 주소인지 */
+const isPrivate = (host) => host === 'localhost' || /^(?:127|10)(?:\.\d+){3}$/.test(host)
+  || /^192\.168(?:\.\d+){2}$/.test(host) || /^172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}$/.test(host);
+
+/** 사내 LLM 서버 주소. 메시지와 메시지와 회의 내용이 회사 밖으로 나가지 않게 사설망 주소만 받는다. */
+function cleanLlmUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  let url = null;
+  try { url = new URL(/^[a-z]+:\/\//i.test(text) ? text : `http://${text}`); } catch { /* 아래에서 알린다 */ }
+  if (!url || !['http:', 'https:'].includes(url.protocol)) throw new Error('LLM 서버 주소를 다시 확인하세요.');
+  if (!isPrivate(url.hostname)) throw new Error('LLM 서버는 사내 IP 주소만 쓸 수 있어요. 메시지와 회의 내용이 회사 밖으로 나가지 않게 막아 뒀어요.');
   return url.origin;
 }
 
@@ -72,6 +87,7 @@ const settings = {
       catch (err) { throw new Error(err.code === 'ERR_INVALID_URL' ? '다우오피스 주소를 다시 확인하세요.' : err.message); }
     }
     if ('genUrl' in patch) next.genUrl = cleanGenUrl(patch.genUrl);
+    if ('llmUrl' in patch) next.llmUrl = cleanLlmUrl(patch.llmUrl);
     if ('model' in patch) next.model = String(patch.model || '');
     if ('seal' in patch) next.seal = String(patch.seal || '').trim().slice(0, 4) || DEFAULTS.seal;
     if ('workStart' in patch) next.workStart = validTime(patch.workStart);

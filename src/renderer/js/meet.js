@@ -298,8 +298,9 @@ function paintNotes() {
   const todoPart = n.todos.length ? el('section', { className: 'todos' },
     el('h3', { textContent: '할 일' }), ...picks,
     picks.some((p) => !p.classList.contains('added')) ? el('button', { type: 'button', className: 'go', textContent: '고른 것 할 일에 넣기', onclick: addMeetTodos }) : null) : null;
-  const how = n.engine === 'rule' ? '로컬 모델이 꺼져 있어서 정하는 말과 부탁하는 말만 골라 뒀어요.'
-    : n.engine === 'failed' ? '모델이 답하지 않아서 정하는 말과 부탁하는 말만 골라 뒀어요.' : '';
+  const how = n.engine === 'rule' ? '모델이 꺼져 있어서 정하는 말과 부탁하는 말만 골라 뒀어요.'
+    : n.engine === 'failed' ? '모델이 답하지 않아서 정하는 말과 부탁하는 말만 골라 뒀어요.'
+      : n.by ? `정리한 모델: ${n.by.model} (${n.by.server ? '사내 서버' : '이 PC'})` : '';
   const warn = m.live?.dirty ? '지운 문장은 끝낼 때 정리에서도 빠져요.'
     : n.stale ? '지운 문장이 정리에 남아 있을 수 있어요. 아래의 처음부터 다시 정리를 눌러 주세요.' : '';
   box.replaceChildren(...[

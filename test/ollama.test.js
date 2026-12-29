@@ -69,6 +69,34 @@ test('클라우드 모델은 목록에 없고 보내지도 않는다', async () 
   assert.equal(sent.length, before);
 });
 
+test('서버에 물을 때는 문맥 크기를 서버에 맡긴다', async () => {
+  answer = '{"a":1}';
+  await ollama.askJson(job('qwen3.5:9b'));
+  assert.equal(sent.at(-1).options.num_ctx, 8192);
+  await ollama.connect(process.env.SEOPAI_OLLAMA_URL, { server: true }).askJson(job('qwen3.5:9b'));
+  assert.equal('num_ctx' in sent.at(-1).options, false); // 다른 크기를 달라고 하면 서버가 모델을 다시 올린다
+});
+
+test('서버 모델에 먼저 묻고, 안 되면 이 PC 모델에 묻는다', async () => {
+  const local = { model: 'small', ask: async () => 'PC' };
+  const good = { model: 'big', ask: async () => '서버' };
+  const bad = { model: 'big', ask: async () => { throw new Error('끊김'); } };
+
+  let brain = ollama.serverFirst(good, local);
+  assert.equal(await brain.ask({}), '서버');
+  assert.deepEqual(brain.by(), { model: 'big', server: true });
+
+  brain = ollama.serverFirst(bad, local);
+  assert.equal(await brain.ask({}), 'PC');
+  assert.deepEqual(brain.by(), { model: 'small', server: false });
+
+  brain = ollama.serverFirst(null, local);
+  assert.equal(await brain.ask({}), 'PC');
+
+  await assert.rejects(ollama.serverFirst(bad, null).ask({}), /끊김/);
+  assert.equal(ollama.serverFirst(null, null), null);
+});
+
 test('JSON 뒤에 다른 글이 이어져도 첫 객체만 읽는다', () => {
   const want = { items: [{ task: '중괄호 } 와 "따옴표"' }] };
   const json = JSON.stringify(want);

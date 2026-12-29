@@ -210,13 +210,14 @@ async function reservations(base, date, fresh = false) {
   return list;
 }
 
-async function rooms(base, want, { fresh = false, work = null } = {}) {
+/** @param choose (방들, 글) => 글에서 말한 방들. 신청서를 채울 때만 준다 */
+async function rooms(base, want, { fresh = false, work = null, choose = null } = {}) {
   const { items, availability } = await placesOf(base);
   const openAt = (slot) => items.filter((i) => !closedReason(availability[i.assetId], slot));
   const open = openAt(want);
   if (!open.length) throw new Error(closedReason(availability[items[0].assetId], want));
-  const list = await reservations(base, want.date, fresh);
-  return work ? listRooms(list, want, { work, now: Date.now(), openAt }) : toRooms(open, list, want);
+  const [list, named] = await Promise.all([reservations(base, want.date, fresh), choose?.(items, want.said)]);
+  return work ? listRooms(list, { ...want, named }, { work, now: Date.now(), openAt }) : toRooms(open, list, want);
 }
 
 let busy = false;

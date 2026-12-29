@@ -17,7 +17,7 @@ function busyOn(date) {
 }
 const bigEnough = ({ people }) => ROOMS.filter((r) => !people || r.seats >= people);
 
-const rooms = (want, work) => listRooms(busyOn(want.date), want, { work, now: 0, openAt: bigEnough });
+const rooms = async (want, work, choose) => listRooms(busyOn(want.date), { ...want, named: await choose?.(ROOMS, want.said) }, { work, now: 0, openAt: bigEnough });
 
 function book(want) {
   const room = toRooms(ROOMS, busyOn(want.date), want).rooms.find((r) => r.id === want.roomId);

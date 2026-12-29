@@ -213,6 +213,11 @@
         </fieldset>
         <fieldset>
           <legend>비서</legend>
+          <label>LLM 서버 주소
+            <input type="text" id="set-llm" placeholder="http://사내IP:11434" spellcheck="false">
+            <small>적으면 비서, 메시지 정리, 받은함, 회의록을 모두 이 서버의 모델이 해요. 사내 주소만 쓸 수 있고, 회의 음성은 보내지 않아요.</small>
+            <small id="llm-help" role="status"></small>
+          </label>
           <label>로컬 모델
             <select id="set-model"></select>
             <small id="model-help"></small>

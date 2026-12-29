@@ -21,10 +21,11 @@ async function refresh() {
   const before = S.today;
   Object.assign(S, await seop.state());
   const { model, settings } = S;
-  const brain = model.current || (model.running ? '모델 없음' : 'Ollama 꺼짐');
+  // 창 버튼 옆이라 자리가 좁다. 'gemma4:31b-it-qat'은 'gemma4:31b'까지만 보이고, 전체 이름은 마우스를 올리면 나온다
+  const brain = (model.server || model.current).replace(/(:[^-]+)-.*$/, '$1') || (model.running ? '모델 없음' : 'Ollama 꺼짐');
   $('status').textContent = settings.practice ? `${brain}, 연습 모드` : brain;
-  $('status').title = model.current ? '내 PC의 로컬 모델로 읽어요' : '모델 없이 규칙으로만 읽어요';
-  $('status').classList.toggle('off', !model.current);
+  $('status').title = model.server ? `사내 LLM 서버의 ${model.server} 모델로 읽어요` : model.current ? `내 PC의 ${model.current} 모델로 읽어요` : '모델 없이 규칙으로만 읽어요';
+  $('status').classList.toggle('off', !model.server && !model.current);
   if (S.today !== before) $('received').value = S.today; // 켜 둔 채로 날이 바뀐 경우
   look();
   scene.draw();
@@ -96,6 +97,9 @@ async function fillSettings() {
   $('set-url').value = settings.daouUrl;
   $('set-leave').value = settings.leaveSubmit;
   $('set-gen').value = settings.genUrl;
+  $('set-llm').value = settings.llmUrl;
+  $('llm-help').textContent = !settings.llmUrl ? '비워 두면 로컬 모델이 해요.'
+    : model.server ? `연결됐어요. ${model.server} 모델을 써요. 서버가 답하지 않을 때만 로컬 모델이 해요.` : '지금은 연결되지 않아요. 연결될 때까지 로컬 모델이 해요.';
   $('set-seal').value = settings.seal;
   $('set-login').checked = settings.openAtLogin;
   $('set-remind').value = String(settings.remind);
@@ -191,7 +195,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   const patch = {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
-    practice: $('set-practice').checked, daouUrl: $('set-url').value, genUrl: $('set-gen').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
+    practice: $('set-practice').checked, daouUrl: $('set-url').value, genUrl: $('set-gen').value, llmUrl: $('set-llm').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
     msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value, msWatch: $('set-ms-watch').checked,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;

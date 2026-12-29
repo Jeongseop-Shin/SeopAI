@@ -12,7 +12,7 @@ const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
 const { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime } = require('./store');
 const { due, prune } = require('./remind');
-const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting } = require('./interpret');
+const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
@@ -342,7 +342,7 @@ async function msPeople(fresh = false) {
   return list;
 }
 
-/** 새 Teams 1:1 채팅과 메일을 지켜보다가 로컬 모델로 정리해 받은함에 넣는다. */
+/** 새 Teams 1:1 채팅과 메일을 지켜보다가 모델로 정리해 받은함에 넣는다. */
 const watch = createWatch({
   graph,
   me: msMe,
@@ -454,21 +454,37 @@ async function sendMail(id, fields, job) {
 
 // ---------------------------------------------------------------- 요청 처리
 
-/** 쓸 수 있는 로컬 모델 상태. 고른 모델이 없으면 첫 번째 것을 쓴다. */
-async function modelState() {
+/** LLM 서버에서 쓸 모델 이름. 서버에는 보통 모델이 하나라 첫 번째 것을 쓴다. 주소를 안 적었거나 답하지 않으면 빈 글자. */
+let missed = { url: '', at: 0 }; // 연결 안 되는 서버를 화면을 그릴 때마다 기다리지 않게 10초 동안은 다시 묻지 않는다
+async function serverModel(url) {
+  if (!url || (missed.url === url && Date.now() - missed.at < 10 * 1000)) return '';
   try {
-    const list = await ollama.models();
-    const saved = settings.get().model;
-    return { running: true, list, current: list.includes(saved) ? saved : list[0] || '' };
+    return (await ollama.connect(url, { server: true }).models())[0] || '';
   } catch {
-    return { running: false, list: [], current: '' };
+    missed = { url, at: Date.now() };
+    return '';
   }
 }
 
-async function asker() {
-  const { current } = await modelState();
-  return current ? (job) => ollama.askJson({ ...job, model: current }) : null;
+/** 쓸 수 있는 모델 상태. server는 LLM 서버의 모델, 나머지는 이 PC의 모델. 고른 모델이 없으면 첫 번째 것을 쓴다. */
+async function modelState() {
+  const { llmUrl, model: saved } = settings.get();
+  const [server, found] = await Promise.all([serverModel(llmUrl), ollama.models().catch(() => null)]);
+  const list = found || [];
+  return { running: Boolean(found), list, current: list.includes(saved) ? saved : list[0] || '', server };
 }
+
+/** 앱 전체가 쓰는 모델. LLM 서버가 있으면 서버에 먼저 묻고, 답하지 않으면 이 PC 모델에 묻는다. */
+async function brain() {
+  const { current, server } = await modelState();
+  const far = ollama.connect(settings.get().llmUrl, { server: true });
+  return ollama.serverFirst(
+    server ? { model: server, ask: (job) => far.askJson({ ...job, model: server }) } : null,
+    current ? { model: current, ask: (job) => ollama.askJson({ ...job, model: current }) } : null,
+  );
+}
+
+const asker = async () => (await brain())?.ask || null;
 
 /** 도장을 기다리는 신청. 여기 없는 신청은 승인할 수 없다. */
 const pending = new Map();
@@ -589,12 +605,24 @@ function openLogin() {
   });
 }
 
+/** 글에서 말한 회의실을 모델이 고른다. 신청서에서 시간을 바꿀 때마다 다시 묻지 않게 같은 글의 답은 기억한다. */
+let choice = { key: '', rooms: null };
+async function chooseRooms(items, said) {
+  if (!said) return [];
+  const key = JSON.stringify([said, items.map((i) => i.name)]);
+  if (choice.key !== key) choice = { key, rooms: asker().then((ask) => pickRooms(said, items, { ask })) };
+  const mine = choice;
+  const rooms = await mine.rooms;
+  if (!rooms && choice === mine) choice = { key: '', rooms: null }; // 답을 못 받았으면 다음에 다시 묻는다
+  return rooms;
+}
+
 async function roomsFor(fields) {
   const cfg = settings.get();
   const want = { ...checkTime(fields), said: String(fields.said || '').slice(0, 200) };
-  if (cfg.practice) return practice.rooms(want, cfg);
+  if (cfg.practice) return practice.rooms(want, cfg, chooseRooms);
   try {
-    return await live.rooms(cfg.daouUrl, want, { work: cfg });
+    return await live.rooms(cfg.daouUrl, want, { work: cfg, choose: chooseRooms });
   } catch (err) {
     if (err.needLogin) return { rooms: [], pick: '', login: true };
     throw err;
@@ -736,7 +764,11 @@ function trayMenu() {
 const meetings = createMeetings({
   dir: paths.meetingsDir(),
   hear: (model) => ear.open(model),
-  summarize: async (lines, { before, all, base }) => readMeeting(lines, { base, before, all, ask: await asker() }),
+  summarize: async (lines, { before, all, base }) => {
+    const model = await brain();
+    const notes = await readMeeting(lines, { base, before, all, ask: model?.ask });
+    return notes.engine === 'model' ? { ...notes, by: model.by() } : notes;
+  },
   answer: async (question, lines) => askMeeting(question, lines, { ask: await asker() }),
   send: tellMeet,
   newId: () => randomUUID(),
@@ -803,6 +835,7 @@ const api = {
   saveSettings: (patch) => {
     const was = settings.get();
     const next = settings.save(patch || {});
+    missed = { url: '', at: 0 }; // 저장하면 LLM 서버를 바로 다시 확인한다
     if (next.openAtLogin !== was.openAtLogin) startWithPc(next.openAtLogin);
     if (next.practice !== was.practice || next.daouUrl !== was.daouUrl) followDaou();
     if (next.msTenant !== was.msTenant || next.msClient !== was.msClient) people = { at: 0, list: [] };

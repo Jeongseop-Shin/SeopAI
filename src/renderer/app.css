@@ -356,6 +356,7 @@ fieldset > .plain { justify-self: start; margin-left: -12px; }
 .chat { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100vh; min-width: 0; background: var(--paper); border-left: 1px solid var(--line); }
 .chat > header { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 11px 150px 8px 20px; -webkit-app-region: drag; }
 :root[data-os=mac] .chat > header { padding-right: 20px; } /* Mac은 오른쪽 위에 창 버튼이 없다 */
+.chat > header h2 { flex: none; }
 .status { min-width: 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log { grid-row: 3; overflow-y: auto; padding: 14px 20px; display: flex; flex-direction: column; gap: 14px; }
 .hello { margin-top: auto; display: grid; justify-items: start; gap: 8px; }

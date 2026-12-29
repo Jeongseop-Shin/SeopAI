@@ -4,7 +4,7 @@
  *
  * PC를 쓰는 중이면 10초마다, 자리를 비웠거나 잠겨 있으면 1분마다 확인한다. 메일은 1분마다.
  * 확인할 때는 "채팅별 마지막 메시지 시각" 목록만 한 번 묻고, 바뀐 채팅만 메시지를 읽는다.
- * 새 글은 한 건씩 차례로 로컬 모델에 읽혀 받은함에 넣고 알린다.
+ * 새 글은 한 건씩 차례로 모델에 읽혀 받은함에 넣고 알린다.
  * 여기서는 아무것도 보내거나 예약하지 않는다. 그런 일은 받은함에서 도장을 찍어야 한다.
  */
 const read = require('./read');
@@ -131,7 +131,7 @@ function createWatch({ graph, me, seen, inbox, analyze, tell, changed, busy, new
     return { id, src };
   }
 
-  /** 줄 선 글을 하나씩 로컬 모델에 읽힌다. */
+  /** 줄 선 글을 하나씩 모델에 읽힌다. */
   async function pump() {
     if (working) return;
     working = true;
@@ -154,7 +154,7 @@ function createWatch({ graph, me, seen, inbox, analyze, tell, changed, busy, new
     }
   }
 
-  /** 로컬 모델로 읽어 카드를 채운다. 그 사이 사용자가 지운 카드면 건너뛴다. */
+  /** 모델로 읽어 카드를 채운다. 그 사이 사용자가 지운 카드면 건너뛴다. */
   async function handle(id, src) {
     let result;
     try {

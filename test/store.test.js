@@ -58,6 +58,21 @@ test('AI 생성 서버 주소는 http도 받고 주소만 남긴다', () => {
   assert.equal(settings.save({ genUrl: '' }).genUrl, '');
 });
 
+test('LLM 서버는 사내 주소만 받는다', () => {
+  assert.equal(settings.get().llmUrl, '');
+  const save = (llmUrl) => settings.save({ llmUrl }).llmUrl;
+  assert.equal(save(' 127.0.0.1:11435/api '), 'http://127.0.0.1:11435');
+  assert.equal(save('http://localhost:11435'), 'http://localhost:11435');
+  assert.equal(save('10.1.2.3:11434'), 'http://10.1.2.3:11434');
+  assert.equal(save('172.31.0.9:11434'), 'http://172.31.0.9:11434');
+  assert.equal(save('https://192.168.0.9'), 'https://192.168.0.9');
+  for (const out of ['https://llm.example.com', '8.8.8.8:11434', '172.32.0.1', '192.168.0.9.evil.example', '10.evil.example', 'http://10.0.0.1@evil.example']) {
+    assert.throws(() => save(out), /회사 밖/, out);
+  }
+  assert.throws(() => save('file:///c:/x'), /LLM 서버/);
+  assert.equal(save(''), '');
+});
+
 test('회의록 음성 모델은 둘 중 하나만', () => {
   assert.equal(settings.get().meetModel, 'accurate');
   assert.equal(settings.save({ meetModel: 'light' }).meetModel, 'light');
