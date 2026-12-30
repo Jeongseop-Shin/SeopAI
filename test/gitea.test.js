@@ -135,7 +135,7 @@ test('토큰이 틀리거나 권한이 없으면 저장하지 않는다', async 
   await assert.rejects(g.connect(url, 'wrong-token-000'), /토큰을 받아 주지 않아요/);
   st.scope = false;
   await assert.rejects(g.connect(url, TOKEN), /repository 권한을 읽음/);
-  await assert.rejects(g.connect('', TOKEN), /주소를 적어/);
+  await assert.rejects(g.connect('', TOKEN), /깃 서버 주소/);
   await assert.rejects(g.look(url), /먼저 연결/);
   assert.equal(fs.existsSync(file), false);
 });

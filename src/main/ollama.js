@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Ollama와 대화한다. 내 PC의 Ollama가 기본이고, 설정에 적은 사내 LLM 서버에도 물을 수 있다(connect).
+ * Ollama와 대화한다. 내 PC의 Ollama가 기본이고, .env에 적은 사내 LLM 서버에도 물을 수 있다(connect).
  *
  * Ollama 목록에는 외부 서버에서 도는 클라우드 모델도 섞여 나온다.
  * 회사 메시지가 밖으로 나가지 않도록 그런 모델은 여기서 걸러 낸다.

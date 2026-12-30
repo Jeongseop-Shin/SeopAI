@@ -87,26 +87,6 @@ function showHalf() {
 }
 for (const field of [workStart, workEnd, lunchStart, lunchEnd, halfAt]) field.onChange = showHalf;
 
-/** 주소 칸. 회사 주소(.env)가 있으면 적을 일이 없으니 숨긴다. 이 PC만 다른 주소를 쓰면 보여 줘서 지울 수 있게 한다. */
-const ADDRESSES = { daouUrl: 'set-url', genUrl: 'set-gen', llmUrl: 'set-llm', msTenant: 'set-ms-tenant', msClient: 'set-ms-client', portainerUrl: 'set-portainer', gitUrl: 'set-git' };
-function fillAddresses() {
-  const { own, company } = S.settings;
-  for (const [key, id] of Object.entries(ADDRESSES)) {
-    const box = $(id);
-    box.dataset.example ??= box.placeholder;
-    box.value = own[key];
-    box.placeholder = company[key] ? `회사 기본값: ${company[key]}` : box.dataset.example;
-    box.closest('label').hidden = Boolean(company[key] && !own[key]);
-  }
-  $('show-addresses').hidden = !hiddenAddresses().length;
-}
-const hiddenAddresses = () => Object.values(ADDRESSES).map((id) => $(id)).filter((box) => box.closest('label').hidden);
-$('show-addresses').onclick = () => {
-  const boxes = hiddenAddresses();
-  for (const box of boxes) box.closest('label').hidden = false;
-  $('show-addresses').hidden = true;
-  boxes[0]?.focus();
-};
 async function fillSettings() {
   await refresh();
   const { settings, model } = S;
@@ -119,9 +99,8 @@ async function fillSettings() {
   $('set-look').value = settings.look;
   $('set-practice').checked = settings.practice;
   $('set-leave').value = settings.leaveSubmit;
-  fillAddresses();
-  $('llm-help').textContent = !settings.llmUrl ? '비워 두면 로컬 모델이 해요.'
-    : model.server ? `연결됐어요. ${model.server} 모델을 써요. 서버가 답하지 않을 때만 로컬 모델이 해요.` : '지금은 연결되지 않아요. 연결될 때까지 로컬 모델이 해요.';
+  $('llm-help').textContent = !settings.llmUrl ? '회사 LLM 서버 주소가 없어서 아래 로컬 모델이 해요.'
+    : model.server ? `회사 LLM 서버의 ${model.server} 모델을 써요. 서버가 답하지 않을 때만 아래 로컬 모델이 해요.` : '지금은 회사 LLM 서버에 연결되지 않아요. 연결될 때까지 아래 로컬 모델이 해요.';
   $('set-seal').value = settings.seal;
   $('set-login').checked = settings.openAtLogin;
   $('set-remind').value = String(settings.remind);
@@ -147,23 +126,13 @@ $('open-daou').onclick = async () => {
   try { await seop.openDaou(); } catch (err) { $('settings-error').textContent = err.message; }
 };
 $('open-gen').onclick = async () => {
-  if (!S.settings.genUrl) {
-    await openPage('settings');
-    $('settings-error').textContent = 'AI 생성 서버 주소를 적고 저장해 주세요.';
-    $('set-gen').focus();
-    return;
-  }
   $('open-gen').disabled = true;
   try { await seop.openGen(); } catch (err) { toast(err.message); }
   $('open-gen').disabled = false;
 };
 $('browse-gen').onclick = async () => {
   $('settings-error').textContent = '';
-  try {
-    await seop.saveSettings({ genUrl: $('set-gen').value });
-    await seop.browseGen();
-    await refresh();
-  } catch (err) { $('settings-error').textContent = err.message; }
+  try { await seop.browseGen(); } catch (err) { $('settings-error').textContent = err.message; }
 };
 $('logout-daou').onclick = async () => {
   $('settings-error').textContent = '';
@@ -176,18 +145,12 @@ function paintMs(note) {
   $('ms-login').textContent = waiting ? '로그인 그만두기' : account ? '다시 로그인' : '로그인';
   $('ms-logout').hidden = !account || waiting;
   $('ms-state').textContent = note || (account ? `${account.name}${account.mail ? ` (${account.mail})` : ''}로 로그인돼 있어요.`
-    : ready ? '로그인 전이에요. 로그인을 누르세요.' : '두 ID를 적고 로그인을 누르세요.');
+    : ready ? '로그인 전이에요. 로그인을 누르세요.' : S.settings.missing.msTenant || S.settings.missing.msClient);
 }
 $('ms-login').onclick = async () => {
   $('settings-error').textContent = '';
   if ($('ms-login').dataset.waiting) {
     await seop.msCancel();
-    return;
-  }
-  try {
-    await seop.saveSettings({ msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value });
-  } catch (err) {
-    $('settings-error').textContent = err.message;
     return;
   }
   $('ms-login').dataset.waiting = '1';
@@ -207,24 +170,22 @@ $('ms-logout').onclick = async () => {
   $('settings-error').textContent = '';
   try { await seop.msLogout(); await refresh(); paintMs(); toast('Microsoft에서 로그아웃했어요'); } catch (err) { $('settings-error').textContent = err.message; }
 };
-/** 포테이너 연결 상태 한 줄 */
-/** 주소와 토큰으로 잇는 사내 도구(포테이너, 깃 서버)의 설정 칸 */
+/** 토큰으로 잇는 사내 도구(포테이너, 깃 서버)의 설정 칸 */
 function toolLink({ name, field, address, hint, connect, forget, open, cleared }) {
-  const token = $(`${field}-token`);
+  const token = $(field);
   const paint = (note) => {
     const { ready } = S[name];
     $(`${name}-connect`).textContent = ready ? '새 토큰으로 연결' : '연결';
     $(`${name}-forget`).hidden = !ready;
     $(`open-${name}`).hidden = !S.settings[address];
     token.placeholder = ready ? '저장돼 있어요. 바꿀 때만 넣으세요' : hint;
-    $(`${name}-link`).textContent = note || (ready ? '연결돼 있어요.' : `${S.settings.company[address] ? '토큰만 넣고' : '주소와 토큰을 적고'} 연결을 누르세요.`);
+    $(`${name}-link`).textContent = note || (ready ? '연결돼 있어요.' : S.settings.missing[address] || '토큰을 넣고 연결을 누르세요.');
   };
   /** 토큰을 확인하고 저장한다. 맞지 않으면 저장하지 않고 이유를 던진다. */
   const join = async () => {
-    const note = await connect($(field).value, token.value);
+    const note = await connect(token.value);
     token.value = '';
     await refresh();
-    $(field).value = S.settings.own[address];
     return note;
   };
   $(`${name}-connect`).onclick = async () => {
@@ -247,9 +208,9 @@ function toolLink({ name, field, address, hint, connect, forget, open, cleared }
   return { paint, join, typed: () => Boolean(token.value.trim()) };
 }
 const serverLink = toolLink({
-  name: 'server', field: 'set-portainer', address: 'portainerUrl', hint: 'ptr_로 시작하는 값',
-  connect: async (url, token) => {
-    const names = await seop.serverConnect(url, token);
+  name: 'server', field: 'set-portainer-token', address: 'portainerUrl', hint: 'ptr_로 시작하는 값',
+  connect: async (token) => {
+    const names = await seop.serverConnect(token);
     return names.length ? `연결됐어요. 왼쪽 메뉴에 서버가 생겼어요. 볼 수 있는 서버: ${names.join(', ')}` : '연결됐지만 이 계정으로 볼 수 있는 도커 서버가 없어요. 포테이너 권한을 확인해 주세요.';
   },
   forget: async () => { await seop.serverForget(); Object.assign(srv, { servers: null, at: 0, error: '' }); },
@@ -257,9 +218,9 @@ const serverLink = toolLink({
   cleared: '포테이너의 Access tokens에서도 지우면 완전히 못 쓰게 돼요.',
 });
 const gitLink = toolLink({
-  name: 'git', field: 'set-git', address: 'gitUrl', hint: '토큰을 붙여넣으세요',
-  connect: async (url, token) => {
-    const count = await seop.gitConnect(url, token);
+  name: 'git', field: 'set-git-token', address: 'gitUrl', hint: '토큰을 붙여넣으세요',
+  connect: async (token) => {
+    const count = await seop.gitConnect(token);
     resetRepos();
     return count ? `연결됐어요. 왼쪽 메뉴에 깃이 생겼어요. 볼 수 있는 저장소: ${count}개` : '연결됐지만 이 계정으로 볼 수 있는 저장소가 없어요. 깃 서버 권한을 확인해 주세요.';
   },
@@ -280,8 +241,8 @@ $('settings-form').addEventListener('submit', async (event) => {
   const patch = {
     workStart: workStart.value, workEnd: workEnd.value,
     lunchStart: lunchStart.value, lunchEnd: lunchEnd.value, halfAt: halfAt.value, look: $('set-look').value,
-    practice: $('set-practice').checked, daouUrl: $('set-url').value, genUrl: $('set-gen').value, llmUrl: $('set-llm').value, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
-    msTenant: $('set-ms-tenant').value, msClient: $('set-ms-client').value, msWatch: $('set-ms-watch').checked, portainerUrl: $('set-portainer').value, gitUrl: $('set-git').value, devWatch: $('set-dev-watch').checked,
+    practice: $('set-practice').checked, leaveSubmit: $('set-leave').value, openAtLogin: $('set-login').checked, remind: Number($('set-remind').value), seal: $('set-seal').value,
+    msWatch: $('set-ms-watch').checked, devWatch: $('set-dev-watch').checked,
   };
   if (!$('set-model').disabled) patch.model = $('set-model').value;
   try {

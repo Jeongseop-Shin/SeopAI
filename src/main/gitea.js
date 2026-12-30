@@ -3,6 +3,7 @@
  * 깃 서버(Gitea)에서 저장소 상태를 읽는다: 최근 커밋, 열린 PR, 자동 빌드 결과.
  * 토큰을 다루고 요청을 보내는 일은 reader.js가 한다. 바꾸는 일은 맨 아래 act 하나뿐이고, 도장을 찍었을 때만 부른다.
  */
+const { missing } = require('./company');
 const { createReader } = require('./reader');
 const { mask } = require('./mask');
 
@@ -74,7 +75,7 @@ function shortDiff(diff, most = 7500) {
 }
 
 function createGitea({ file, lock }) {
-  const reader = createReader({ file, lock, name: '깃 서버', place: '깃', headers: (token) => ({ Authorization: `token ${token}` }) });
+  const reader = createReader({ file, lock, name: '깃 서버', place: '깃', address: 'gitUrl', headers: (token) => ({ Authorization: `token ${token}` }) });
 
   /** 볼 수 있는 저장소들, 최근에 바뀐 것부터 */
   async function all(url, token) {
@@ -248,7 +249,7 @@ function createGitea({ file, lock }) {
 
     /** 브라우저로 열 주소 */
     page(url, id = '', pull = 0) {
-      if (!url) throw new Error('설정 > 깃에 깃 서버 주소를 먼저 적어 주세요.');
+      if (!url) throw new Error(missing('gitUrl'));
       if (!id) return url;
       if (!ID.test(id)) throw new Error('없는 저장소예요.');
       return `${url}/${id}${Number.isInteger(pull) && pull > 0 ? `/pulls/${pull}` : ''}`;

@@ -250,26 +250,47 @@ test('더 새 버전이 쓰던 자료는 열지 않고 그대로 둔다', () => 
   assert.ok(!fs.readdirSync(dir).some((n) => n.includes('broken')));
 });
 
-test('.env의 회사 주소를 쓰고, 이 PC에 적은 것이 있으면 그것을 쓴다', () => {
-  // company()는 한 번만 읽으므로 새 프로세스에서 본다
+/** company()는 한 번만 읽으므로 새 프로세스에서 본다. env가 없으면 .env 없이 켠다. */
+function fresh({ env, saved, code }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seopai-env-'));
   made.push(dir);
-  fs.writeFileSync(path.join(dir, '.env'), '\uFEFF# 회사 주소\nSEOPAI_GIT_URL=https://git.example\nSEOPAI_DAOU_URL="https://a.example/login"\nSEOPAI_LLM_URL=https://llm.example.com\nSEOPAI_OTHER=x\n');
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ practice: true, daouUrl: 'https://a.example', gitUrl: 'https://my-git.example' }));
-  const out = require('node:child_process').execFileSync(process.execPath, ['--no-warnings', '-e', `
+  if (env !== undefined) fs.writeFileSync(path.join(dir, '.env'), env);
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(saved));
+  return JSON.parse(require('node:child_process').execFileSync(process.execPath, ['--no-warnings', '-e', `
     const { settings } = require(${JSON.stringify(path.resolve('src/main/store.js'))});
-    const { company } = require(${JSON.stringify(path.resolve('src/main/company.js'))});
-    const seen = [settings.get(), settings.own()].map((s) => [s.daouUrl, s.gitUrl, s.llmUrl]);
-    settings.save({ practice: false }); // 회사 주소가 있으면 따로 안 적어도 된다
-    seen.push(settings.save({ gitUrl: '' }).gitUrl, settings.save({ gitUrl: 'https://git.example/' }).gitUrl, settings.own().gitUrl, company().problems);
-    console.log(JSON.stringify(seen));
-  `], { env: { ...process.env, SEOPAI_HOME: dir }, encoding: 'utf8' });
-  const [now, own, blank, same, ownSame, problems] = JSON.parse(out);
-  assert.deepEqual(now, ['https://a.example', 'https://my-git.example', '']);
-  assert.deepEqual(own, ['', 'https://my-git.example', '']); // 옮길 때 회사 주소와 같은 것은 비워 둔다
-  assert.deepEqual([blank, same, ownSame], ['https://git.example', 'https://git.example', '']);
+    const { company, missing } = require(${JSON.stringify(path.resolve('src/main/company.js'))});
+    console.log(JSON.stringify((() => { ${code} })()));
+  `], { env: { ...process.env, SEOPAI_HOME: dir }, encoding: 'utf8' }));
+}
+
+test('.env가 있으면 주소는 .env 것만 쓴다', () => {
+  const { now, real, problems, git, llm } = fresh({
+    env: '\uFEFF# 회사 주소\nSEOPAI_GIT_URL=https://git.example\nSEOPAI_DAOU_URL="https://a.example/login"\nSEOPAI_LLM_URL=https://llm.example.com\nSEOPAI_GEN_URL=\nSEOPAI_OTHER=x\n',
+    saved: { practice: true, gitUrl: 'https://my-git.example', genUrl: 'http://my-gen.example' },
+    code: `
+      const { daouUrl, gitUrl, llmUrl, genUrl } = settings.get();
+      return { now: { daouUrl, gitUrl, llmUrl, genUrl }, real: settings.save({ practice: false }).practice, problems: company().problems, git: missing('gitUrl'), llm: missing('llmUrl') };`,
+  });
+  // 전에 이 PC에 적어 둔 주소가 남아 있어도, .env에서 비운 주소까지 되살아나지 않는다
+  assert.deepEqual(now, { daouUrl: 'https://a.example', gitUrl: 'https://git.example', llmUrl: '', genUrl: '' });
+  assert.equal(real, false);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /SEOPAI_LLM_URL: .*사내 IP/); // 회사 밖 LLM 주소는 .env에 적어도 안 쓴다
+  assert.match(git, /깃 서버 주소.*\.env.*SEOPAI_GIT_URL/);
+  assert.match(llm, /SEOPAI_LLM_URL/);
+});
+
+test('.env가 없는 PC는 전에 적어 둔 주소를 그대로 쓴다', () => {
+  const [daou, git, why] = fresh({
+    saved: { practice: false, daouUrl: 'https://a.example' },
+    code: `
+      const now = settings.save({ seal: '홍' });
+      let why = '';
+      try { settings.save({ daouUrl: '' }); } catch (err) { why = err.message; }
+      return [now.daouUrl, now.gitUrl, why];`,
+  });
+  assert.deepEqual([daou, git], ['https://a.example', '']);
+  assert.match(why, /다우오피스 주소.*SEOPAI_DAOU_URL/);
 });
 
 test('회사 주소에는 정해진 이름만 쓴다', () => {

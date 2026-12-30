@@ -5,8 +5,10 @@
  * SeopAI의 기능(preload)을 주지 않고 저장 공간도 따로 써서, 그 화면은 할 일이나 메시지를 볼 수 없다.
  * 내려받기는 Electron 기본 동작대로 어디에 저장할지 묻는다.
  */
+const { missing } = require('./company');
+
 const PARTITION = 'persist:gen';
-const OFFLINE = 'AI 생성 서버에 연결하지 못했어요. 회사 네트워크에 연결되어 있는지, 설정의 주소가 맞는지 확인해 주세요.';
+const OFFLINE = 'AI 생성 서버에 연결하지 못했어요. 회사 네트워크에 연결되어 있는지 확인해 주세요.';
 
 /** 설정한 서버 안의 주소인지 */
 function inside(base, url) {
@@ -18,7 +20,7 @@ function createGen({ BrowserWindow, session, shell, platform = process.platform 
   let view = null; // { win, base }
   let opening = null;
 
-  const need = (base) => { if (!base) throw new Error('설정 > AI 생성에 서버 주소를 먼저 넣어 주세요.'); };
+  const need = (base) => { if (!base) throw new Error(missing('genUrl')); };
   const outside = (url) => { if (/^https?:/i.test(url)) shell.openExternal(url); };
 
   function own() {
@@ -67,7 +69,7 @@ function createGen({ BrowserWindow, session, shell, platform = process.platform 
     if (!res) throw new Error(OFFLINE);
     res.body?.cancel().catch(() => {});
     if (!res.ok) throw new Error(`AI 생성 서버가 응답하지 않아요 (${res.status}).`);
-    if (view && !view.win.isDestroyed()) view.win.destroy(); // 설정에서 주소를 바꿨다
+    if (view && !view.win.isDestroyed()) view.win.destroy(); // 주소가 바뀌었다
     const win = newWindow(ses, base);
     view = { win, base };
     win.on('closed', () => { if (view?.win === win) view = null; });

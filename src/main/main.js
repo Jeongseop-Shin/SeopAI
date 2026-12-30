@@ -11,7 +11,7 @@ const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
 const store = require('./store');
-const { company, ADDRESSES } = require('./company');
+const { company, missing, ADDRESSES } = require('./company');
 const { due } = require('./remind');
 const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms, kindOf, withoutAsk } = require('./interpret');
 const practice = require('./daou/practice');
@@ -328,10 +328,10 @@ const msLogin = createLogin({
   lock,
   open: (url) => shell.openExternal(url),
 });
-/** 설정에 적힌 앱 등록 ID. 없으면 오류 */
+/** 회사 앱 등록 ID. 없으면 오류 */
 function msCfg() {
   const { msTenant: tenant, msClient: client } = settings.get();
-  if (!tenant || !client) throw Object.assign(new Error('설정 > Microsoft 365에 테넌트 ID와 클라이언트 ID를 먼저 적어 주세요.'), { login: true });
+  if (!tenant || !client) throw Object.assign(new Error(missing(tenant ? 'msClient' : 'msTenant')), { login: true });
   return { tenant, client };
 }
 const graph = createGraph((opts) => msLogin.token(msCfg(), opts));
@@ -988,10 +988,10 @@ ipcMain.on('meet-audio', (event, chunk) => {
 
 // 화면에서 부를 수 있는 일은 아래가 전부다.
 const talk = () => chats.read().map((m) => ({ ...m, slip: cardOf(m.slip) }));
-/** 화면에 줄 설정. own은 이 PC에 따로 적은 주소, company는 .env의 회사 주소 */
+/** 화면에 줄 설정. problems는 .env에서 못 쓰는 값, missing은 없는 주소와 어디에 넣는지 */
 function settingsNow() {
-  const own = settings.own();
-  return { ...settings.get(), own: Object.fromEntries(Object.keys(ADDRESSES).map((k) => [k, own[k]])), company: company().values, problems: company().problems };
+  const now = settings.get();
+  return { ...now, problems: company().problems, missing: Object.fromEntries(Object.keys(ADDRESSES).filter((key) => !now[key]).map((key) => [key, missing(key)])) };
 }
 const api = {
   state: async () => ({
@@ -1073,17 +1073,17 @@ const api = {
   openDaou: () => { live.show(settings.get().daouUrl); },
   openGen: () => gen.open(settings.get().genUrl),
   browseGen: () => gen.browse(settings.get().genUrl),
-  /** 포테이너 주소와 토큰을 확인하고 저장한다. 토큰은 화면으로 돌려주지 않는다. */
-  serverConnect: async (url, token) => { devWatch.reset(); return portainer.connect(settings.save({ portainerUrl: url }).portainerUrl, token); },
+  /** 포테이너 토큰을 확인하고 저장한다. 토큰은 화면으로 돌려주지 않는다. */
+  serverConnect: async (token) => { devWatch.reset(); return portainer.connect(settings.get().portainerUrl, token); },
   serverForget: () => { portainer.forget(); },
   serverLook: () => serverLook(),
   serverUsage: (server, id) => portainer.usage(settings.get().portainerUrl, Number(server), String(id)),
   openServer: () => {
     const { portainerUrl } = settings.get();
-    if (!portainerUrl) throw new Error('설정 > 서버 상태에 포테이너 주소를 먼저 적어 주세요.');
+    if (!portainerUrl) throw new Error(missing('portainerUrl'));
     shell.openExternal(portainerUrl);
   },
-  gitConnect: async (url, token) => { devWatch.reset(); return gitea.connect(settings.save({ gitUrl: url }).gitUrl, token); },
+  gitConnect: async (token) => { devWatch.reset(); return gitea.connect(settings.get().gitUrl, token); },
   gitForget: () => { gitea.forget(); },
   gitLook: () => gitLook(),
   gitDetail: (id) => gitea.detail(settings.get().gitUrl, String(id)),

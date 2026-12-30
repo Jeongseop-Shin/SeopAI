@@ -92,7 +92,7 @@ function toItem(raw) {
 }
 
 function createPortainer({ file, lock }) {
-  const reader = createReader({ file, lock, name: '포테이너', place: '서버 상태', headers: (token) => ({ 'X-API-Key': token }) });
+  const reader = createReader({ file, lock, name: '포테이너', place: '서버 상태', address: 'portainerUrl', headers: (token) => ({ 'X-API-Key': token }) });
   const { get } = reader;
 
   function box(server, id) {

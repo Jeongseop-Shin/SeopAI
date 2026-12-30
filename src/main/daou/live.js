@@ -10,6 +10,7 @@
  */
 const { BrowserWindow, session, shell } = require('electron');
 const { iso, toRooms, clashes, usedText, listRooms, closedReason } = require('./rooms');
+const { missing } = require('../company');
 const page = require('./page');
 const savedLogin = require('./keep');
 const leavePage = require('./leavepage');
@@ -48,7 +49,7 @@ async function logout(base, file) {
   keep.clear();
 }
 
-const needUrl = (base) => { if (!base) throw new Error('설정에서 다우오피스 주소를 먼저 넣어 주세요.'); };
+const needUrl = (base) => { if (!base) throw new Error(missing('daouUrl')); };
 
 function newWindow(options) {
   const win = new BrowserWindow({

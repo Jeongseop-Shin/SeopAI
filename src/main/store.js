@@ -9,7 +9,7 @@ const { randomUUID } = require('node:crypto');
 const paths = require('./paths');
 const { makeDate } = require('../shared/when');
 const timeoff = require('../shared/timeoff');
-const { company, ADDRESSES } = require('./company');
+const { company, missing, ADDRESSES } = require('./company');
 const { open, copy } = require('./db');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -85,33 +85,34 @@ const DEFAULTS = {
   practice: true, model: '', seal: '확인', workStart: '09:00', workEnd: '18:00',
   lunchStart: '12:00', lunchEnd: '13:00', halfAt: '', look: 'auto', leaveSubmit: 'auto', openAtLogin: false,
   remind: 10, msWatch: true, devWatch: true, meetModel: 'accurate',
-  ...Object.fromEntries(Object.keys(ADDRESSES).map((key) => [key, ''])), // 비어 있으면 회사 주소(.env)를 쓴다
+  ...Object.fromEntries(Object.keys(ADDRESSES).map((key) => [key, ''])),
 };
 
 const validDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') && makeDate(...d.split('-').map(Number))) || null;
 const validTime = (t) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(t || '') ? t : null);
 
+/** 이 PC에 저장된 그대로 */
+function savedSettings() {
+  const now = { ...DEFAULTS, ...state.get('settings') };
+  if (!MEET_MODELS.includes(now.meetModel)) now.meetModel = DEFAULTS.meetModel; // 예전 모델을 골라 둔 설정
+  return now;
+}
+/**
+ * 주소는 .env 것만 쓴다. 저장된 주소는 설정 화면에 칸이 있던 때에 적은 것이라,
+ * 아직 .env가 없는 PC에서만 쓴다. 섞어 쓰면 .env에서 비운 주소가 되살아나는데 지울 곳이 없다.
+ */
+function withCompany(now) {
+  const { values, given } = company();
+  return given ? { ...now, ...Object.fromEntries(Object.keys(ADDRESSES).map((key) => [key, values[key] || ''])) } : now;
+}
+
 const settings = {
-  /** 이 PC에 적은 그대로. 주소가 비어 있으면 회사 주소를 쓰고 있는 것이다. */
-  own: () => {
-    const now = { ...DEFAULTS, ...state.get('settings') };
-    if (!MEET_MODELS.includes(now.meetModel)) now.meetModel = DEFAULTS.meetModel; // 예전 모델을 골라 둔 설정
-    return now;
-  },
-  /** 실제로 쓰는 값 */
-  get() {
-    const now = settings.own();
-    for (const key of Object.keys(ADDRESSES)) now[key] ||= company().values[key] || '';
-    return now;
-  },
+  get: () => withCompany(savedSettings()),
   save(patch) {
-    const next = settings.own();
-    const base = company().values;
+    const next = savedSettings();
     if ('practice' in patch) next.practice = Boolean(patch.practice);
     for (const [key, { clean }] of Object.entries(ADDRESSES)) {
-      if (!(key in patch)) continue;
-      const value = clean(patch[key]);
-      next[key] = value === base[key] ? '' : value; // 회사 주소와 같으면 따로 적지 않아서, 회사 주소가 바뀌면 같이 바뀐다
+      if (key in patch) next[key] = clean(patch[key]); // 예전 설정 파일을 옮길 때만 온다(move.js)
     }
     if ('model' in patch) next.model = String(patch.model || '');
     if ('seal' in patch) next.seal = String(patch.seal || '').trim().slice(0, 4) || DEFAULTS.seal;
@@ -136,7 +137,7 @@ const settings = {
     if ('look' in patch) next.look = ['auto', 'light', 'dark'].includes(patch.look) ? patch.look : 'auto';
     // auto: 도장을 찍으면 결재요청까지, me: 결재요청은 사람이
     if ('leaveSubmit' in patch) next.leaveSubmit = patch.leaveSubmit === 'me' ? 'me' : 'auto';
-    if (!next.practice && !(next.daouUrl || base.daouUrl)) throw new Error('실제로 쓰려면 다우오피스 주소가 필요해요.');
+    if (!next.practice && !withCompany(next).daouUrl) throw new Error(`연습 모드를 끌 수 없어요. ${missing('daouUrl')}`);
     state.set('settings', next);
     return settings.get();
   },
