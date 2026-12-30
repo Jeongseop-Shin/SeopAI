@@ -69,4 +69,13 @@ function watch(ses, file, host) {
   });
 }
 
-module.exports = { restore, watch, forget, goesTo };
+/** 로그인이 풀린 때와 이유를 file에 한 줄씩 적는 함수를 준다. 커지면 뒤쪽 절반만 남긴다. */
+const noteTo = (file, most = 50000) => (text) => {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${new Date().toLocaleString('ko-KR')} ${text}\n`);
+    if (fs.statSync(file).size > most) fs.writeFileSync(file, fs.readFileSync(file).subarray(-most / 2).toString().replace(/^.*\n/, ''));
+  } catch { /* 기록은 못 해도 된다 */ }
+};
+
+module.exports = { restore, watch, forget, goesTo, noteTo };

@@ -23,6 +23,7 @@ module.exports = {
   outsideFile: () => path.join(home(), 'daou.json'),
   toldFile: () => path.join(home(), 'reminded.json'),
   loginFile: () => path.join(home(), 'daou-login.bin'),
+  loginLogFile: () => path.join(home(), 'daou-login.log'), // 로그인이 언제 왜 풀렸는지
   msLoginFile: () => path.join(home(), 'ms-login.bin'),
   portainerFile: () => path.join(home(), 'portainer.bin'),
   giteaFile: () => path.join(home(), 'gitea.bin'),

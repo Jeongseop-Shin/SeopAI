@@ -24,19 +24,30 @@ const AWAY = '/gw/app/calendar'; // 메뉴 이름은 휴가현황
 const DOC = (id) => `/gw/app/approval/document/${id}/integration/popup`;
 
 class NeedLogin extends Error {
-  constructor() { super('다우오피스에 로그인해 주세요.'); this.needLogin = true; }
+  constructor(code = '') { super('다우오피스에 로그인해 주세요.'); this.needLogin = true; this.code = code; }
 }
+
+/**
+ * 다우오피스에 밝히는 브라우저 이름. 앱 이름과 Electron을 빼고 크롬만 남긴다.
+ * 그대로 두면 다우오피스가 PC 메신저로 여겨서, 30분마다 만료되는 인증을 갱신해 주지 않는다.
+ */
+const plainAgent = (full) => full.replace(/ (?!(?:AppleWebKit|Chrome|Safari)\/)[^\s()/]+\/\S+/g, '');
 
 let view = null;
 const own = () => {
   const ses = session.fromPartition(PARTITION);
   ses.setPermissionRequestHandler((_, __, allow) => allow(false));
+  ses.setUserAgent(plainAgent(ses.getUserAgent()));
   return ses;
 };
 const hostOf = (base) => (base ? new URL(base).hostname : '');
 
+let note = () => {}; // 로그인이 언제 왜 풀렸는지 적는 곳. 시각과 다우오피스의 오류 번호만 적고 쿠키나 계정은 적지 않는다
+const codeOf = async (res) => String((await res?.json().catch(() => null))?.code || '').slice(0, 20);
+
 /** 앱을 켤 때 한 번 부른다. 지난번 로그인을 되살리고, 앞으로 바뀌는 로그인을 저장한다. */
-async function wake(baseNow, file) {
+async function wake(baseNow, file, logFile) {
+  if (logFile) note = savedLogin.noteTo(logFile);
   if (baseNow()) await savedLogin.restore(own(), file, hostOf(baseNow()));
   savedLogin.watch(own(), file, () => hostOf(baseNow()));
 }
@@ -79,7 +90,7 @@ async function ask(base, path) {
     throw new Error('다우오피스에 연결하지 못했어요. 인터넷이나 사내망을 확인하세요.');
   }
   const json = /json/.test(res.headers.get('content-type') || '');
-  if (res.status === 401 || res.status === 403 || (res.ok && !json)) throw new NeedLogin();
+  if (res.status === 401 || res.status === 403 || (res.ok && !json)) throw new NeedLogin(json ? await codeOf(res) : '');
   if (!res.ok) throw Object.assign(new Error(`다우오피스가 응답하지 않아요 (${res.status}).`), { status: res.status });
   return (await res.json()).data;
 }
@@ -93,12 +104,15 @@ let renewing = null;
  * 바로 부탁해서 안 되면 첫 화면을 보이지 않게 열어 스스로 갱신하게 한다.
  * 그래도 안 되면 정말 로그아웃된 것이다.
  */
-function renew(base) {
+/** @param why 읽다가 받은 오류 번호 */
+function renew(base, why = '') {
   renewing ??= (async () => {
     const asked = await own().fetch(base + REFRESH, {
       method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15000),
     }).catch(() => null);
     if (asked?.ok && await alive(base)) return true;
+    const said = asked ? `${asked.status} ${asked.ok ? '' : await codeOf(asked)}`.trim() : '연결 안 됨';
+    const lost = (page) => { note(`로그인 풀림: 읽기 ${why || '-'}, 갱신 ${said}, 화면 ${page}`); return false; };
 
     const win = newWindow({ show: false });
     try {
@@ -107,9 +121,10 @@ function renew(base) {
         if (await alive(base)) return true;
         await new Promise((done) => { setTimeout(done, 500); });
       }
-      return false;
+      const at = new URL(win.webContents.getURL() || base);
+      return lost(`${at.pathname} ${at.searchParams.get('errorType') || ''}`.trim().slice(0, 60));
     } catch {
-      return false;
+      return lost('열지 못함');
     } finally {
       if (!win.isDestroyed()) win.destroy();
     }
@@ -121,7 +136,7 @@ async function get(base, path) {
   try {
     return await ask(base, path);
   } catch (err) {
-    if (!err.needLogin || !(await renew(base))) throw err;
+    if (!err.needLogin || !(await renew(base, err.code))) throw err;
     return ask(base, path);
   }
 }
@@ -152,6 +167,7 @@ function login(base, onReady) {
     try { await ask(base, '/gw/api/asset'); } catch { return; }
     if (done || my !== loginTurn) return;
     done = true;
+    note('로그인함');
     if (!win.isDestroyed()) win.close();
     onReady();
   };
@@ -406,4 +422,4 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
   return { docId, state: 'unsure', why: '결재요청을 눌렀지만 올라갔는지 확인하지 못했어요' };
 });
 
-module.exports = { isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, reader, DOC, AWAY };
+module.exports = { plainAgent, isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, reader, DOC, AWAY };

@@ -125,7 +125,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') {
     try { signIn(); } catch { /* 알림 이름표를 못 붙여도 앱은 켜져야 한다 */ }
   }
-  await live.wake(() => settings.get().daouUrl, paths.loginFile()).catch(() => {}); // 안 되면 다시 로그인하면 된다
+  await live.wake(() => settings.get().daouUrl, paths.loginFile(), paths.loginLogFile()).catch(() => {}); // 안 되면 다시 로그인하면 된다
   if (MAC && !app.isPackaged) app.dock.setIcon(path.join(__dirname, '../../assets/icon-mac.png')); // npm start로 켜면 Electron 아이콘이 뜬다
   createWindow();
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
