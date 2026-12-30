@@ -3,8 +3,9 @@ let month = ''; // 보고 있는 달의 1일
 let calDay = ''; // 달력에서 고른 날
 let calView = 'mine'; // mine 내 회의, 마감, 휴가. away 다른 사람의 휴가
 
+const awayDetail = (a) => [a.part || '종일', a.start && a.end && `${a.start}~${a.end}`, a.waiting && '결재 진행 중'].filter(Boolean).join(', ');
 /** 칸이 좁아서 오전인지 오후인지까지만 쓰고, 나머지는 마우스를 올리면 보여 준다. */
-const awayMark = (a) => ({ kind: 'leave slim', text: [a.name, a.part.split(' ')[0]].filter(Boolean).join(' '), full: `${a.name} ${a.part ? `${a.part}, ${a.start}~${a.end}` : '종일'}` });
+const awayMark = (a) => ({ kind: `leave slim${a.me ? ' me' : ''}`, text: [a.name, a.start && (a.start < '12:00' ? '오전' : '오후')].filter(Boolean).join(' '), full: `${a.name} ${awayDetail(a)}` });
 
 /** 휴가 일정에 누가 나오는지, 비어 있으면 왜 비었는지 알려 준다. */
 function paintAwayNote() {
@@ -15,7 +16,7 @@ function paintAwayNote() {
     : S.settings.practice ? '연습 모드에서는 다른 사람의 휴가를 가져오지 않아요.'
       : problem || (S.daou.login ? '다우오피스에 로그인하면 다른 사람의 휴가가 보여요.'
         : outOfRange ? `${parts(from)[0]}년 ${parts(from)[1]}월부터 ${parts(to)[0]}년 ${parts(to)[1]}월까지의 휴가만 가져와요.`
-          : people ? `관심 캘린더에 추가한 ${people}명의 휴가예요.`
+          : people ? `나와 관심 캘린더에 추가한 ${people}명의 휴가예요.`
             : S.daou.at ? '다우오피스 휴가현황에서 관심 캘린더에 사람을 추가하면 여기에 휴가가 보여요.' : '휴가를 가져오고 있어요.');
   const canAdd = url && !S.settings.practice && !S.daou.login && !problem && !outOfRange && S.daou.at;
   $('away-note').hidden = calView !== 'away';
@@ -57,7 +58,7 @@ function paintCalendar() {
   if (calView === 'away') {
     const off = awayOn(calDay);
     $('day-list').replaceChildren(...(off.length
-      ? off.map((a) => el('p', { className: 'plan leave' }, a.name, el('small', { textContent: [a.part ? `${a.part}, ${a.start}~${a.end}` : '종일', a.waiting && '결재 진행 중'].filter(Boolean).join(', ') })))
+      ? off.map((a) => el('p', { className: `plan leave${a.me ? ' me' : ''}` }, a.name, el('small', { textContent: awayDetail(a) })))
       : [el('p', { className: 'empty', textContent: S.away.people ? '이 날은 휴가인 사람이 없어요.' : '아직 보여 줄 휴가가 없어요.' })]));
     return;
   }

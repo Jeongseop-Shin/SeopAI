@@ -229,6 +229,7 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .mark.room { background: var(--room-soft); color: var(--room); }
 .mark.leave { background: var(--leave-soft); color: var(--leave); }
 .mark.slim { padding-inline: 4px; letter-spacing: -.04em; }
+.mark.me, .plan.leave.me { background: var(--leave); color: var(--paper); }
 .more { font-size: 12px; line-height: 16px; color: var(--ink-2); }
 
 /* ------------------------------------------------------------ 할 일 */

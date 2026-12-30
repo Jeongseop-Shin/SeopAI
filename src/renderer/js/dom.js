@@ -65,7 +65,7 @@ function itemsOn(date) {
     if (s.type === 'room' && f.date === date) {
       list.push({ kind: 'room', time: f.start, end: f.end, text: f.title || f.room || '회의실', where: f.title && f.room });
     }
-    if (s.type === 'leave' && f.date <= date && date <= f.endDate) list.push({ kind: 'leave', time: f.start || '', text: f.type });
+    if (s.type === 'leave' && f.date <= date && date <= f.endDate) list.push({ kind: 'leave', time: f.start || '', end: f.end || '', text: f.type, where: s.status === 'sent' ? '결재 진행 중' : '' });
   }
   for (const r of S.outside.rooms) {
     if (r.date > date || date > r.endDate) continue;
@@ -78,9 +78,11 @@ function itemsOn(date) {
   return list.sort((a, b) => (a.time || '~').localeCompare(b.time || '~'));
 }
 
-/** 다른 사람의 휴가. 여러 날이면 주말은 뺀다. */
+/** 휴가 일정에 보일 것. 내 휴가가 맨 앞이고, 다른 사람은 여러 날이면 주말을 뺀다. 휴가 종류는 내 것만 안다. */
 function awayOn(date) {
-  return S.away.list.filter((a) => a.date <= date && date <= a.endDate && (a.date === a.endDate || ![0, 6].includes(when.weekday(date))));
+  const mine = itemsOn(date).filter((x) => x.kind === 'leave')
+    .map((x) => ({ me: true, name: '나', part: x.text, start: x.time, end: x.end, waiting: Boolean(x.where) }));
+  return [...mine, ...S.away.list.filter((a) => a.date <= date && date <= a.endDate && (a.date === a.endDate || ![0, 6].includes(when.weekday(date))))];
 }
 
 const unsaved = new Set(); // 아직 저장하지 않은 것
