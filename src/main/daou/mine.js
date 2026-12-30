@@ -148,4 +148,4 @@ function rest({ rooms: r, leaves: l }, slips) {
   };
 }
 
-module.exports = { rooms, leaves, rest, titleOf };
+module.exports = { rooms, leaves, rest, titleOf, local };

@@ -20,6 +20,7 @@ const PARTITION = 'persist:daou';
 const LIST = (assetId) => `/gw/app/asset/${assetId}/list/reservation`;
 const MINE = '/gw/api/asset/my/reservation/remnant';
 const LEAVE = '/ehr/app/leave/my-leave-status';
+const AWAY = '/gw/app/calendar'; // 메뉴 이름은 휴가현황
 const DOC = (id) => `/gw/app/approval/document/${id}/integration/popup`;
 
 class NeedLogin extends Error {
@@ -333,7 +334,7 @@ async function leave(base, want, { work, today, fresh = false }) {
   return out;
 }
 
-/** 내 예약과 휴가를 따라갈 때 읽는 방법. 모두 읽기만 한다. */
+/** 내 예약과 휴가, 관심 캘린더의 휴가를 따라갈 때 읽는 방법. 모두 읽기만 한다. */
 const reader = (base) => ({
   rooms: () => get(base, MINE),
   room: (roomId, id) => { const [asset, item] = roomId.split(':'); return get(base, `/gw/api/asset/${asset}/item/${item}/reservation/${id}`); },
@@ -342,6 +343,10 @@ const reader = (base) => ({
     return { coming: coming?.elements || [], past: past?.elements || [] };
   },
   doc: async (id) => { const doc = await docOf(base, id); return { state: stateOf(doc), note: noteOf(doc) }; },
+  follows: () => get(base, '/gw/api/calendar/feed?sort=sequence%20asc&page=0&offset=500'),
+  events: (ids, from, to) => get(base, `/gw/api/calendar/event?${new URLSearchParams([
+    ['timeMin', `${from}T00:00:00.000+09:00`], ['timeMax', `${to}T23:59:59.999+09:00`], ['includingAttendees', 'false'], ...ids.map((id) => ['calendarIds[]', id]),
+  ])}`),
 });
 
 /**
@@ -402,4 +407,4 @@ const applyLeave = (base, want, { auto, onClose, ...ctx }) => alone(async () => 
   return { docId, state: 'unsure', why: '결재요청을 눌렀지만 올라갔는지 확인하지 못했어요' };
 });
 
-module.exports = { isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, reader, DOC };
+module.exports = { isBusy: () => busy, wake, logout, show, login, rooms, book, cancel, leave, applyLeave, reader, DOC, AWAY };

@@ -20,7 +20,7 @@ const OS = {
 };
 
 /** 메인 프로세스에서 받아 온 값. 화면은 항상 이 값만 보고 그린다. */
-const S = { today: '', settings: { problems: [], missing: {} }, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], server: { ready: false }, git: { ready: false }, model: { running: false, list: [], current: '' } };
+const S = { today: '', settings: { problems: [], missing: {} }, todos: [], slips: [], outside: { rooms: [], leaves: [] }, away: { people: 0, list: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], server: { ready: false }, git: { ready: false }, model: { running: false, list: [], current: '' } };
 
 /** 글자는 모두 텍스트로 넣는다. 받은 메시지에 섞인 HTML이 실행되지 않게 하기 위해서다. */
 function el(tag, props = {}, ...children) {
@@ -76,6 +76,11 @@ function itemsOn(date) {
     for (const d of l.days) if (d.date === date) list.push({ kind: 'leave', time: d.start, end: d.end, text: d.name, where: l.status === 'sent' ? '결재 진행 중' : '' });
   }
   return list.sort((a, b) => (a.time || '~').localeCompare(b.time || '~'));
+}
+
+/** 다른 사람의 휴가. 여러 날이면 주말은 뺀다. */
+function awayOn(date) {
+  return S.away.list.filter((a) => a.date <= date && date <= a.endDate && (a.date === a.endDate || ![0, 6].includes(when.weekday(date))));
 }
 
 const unsaved = new Set(); // 아직 저장하지 않은 것

@@ -228,6 +228,7 @@ input[type=checkbox] { accent-color: var(--go); width: 17px; height: 17px; margi
 .mark { display: block; flex: none; padding: 1px 6px; border-radius: 4px; font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--todo-soft); color: var(--todo-ink); }
 .mark.room { background: var(--room-soft); color: var(--room); }
 .mark.leave { background: var(--leave-soft); color: var(--leave); }
+.mark.slim { padding-inline: 4px; letter-spacing: -.04em; }
 .more { font-size: 12px; line-height: 16px; color: var(--ink-2); }
 
 /* ------------------------------------------------------------ 할 일 */
@@ -290,6 +291,11 @@ details > button { margin: 6px 0 0 -12px; }
 
 /* ------------------------------------------------------------ 달력 */
 .calendar { display: flex; flex-direction: column; }
+.calendar .page-head { padding-bottom: 4px; }
+.cal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 18px; margin: 0 32px 10px; border-bottom: 1.5px solid var(--line); }
+.cal-bar .ledger-tabs { border-bottom: 0; }
+#away-note { font-size: 13px; color: var(--ink-2); }
+#away-note button { padding: 4px 12px; margin-left: 8px; font-size: 13px; }
 .month-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 22px; padding: 0 32px 26px; }
 .month { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, .66fr)); grid-template-rows: auto; grid-auto-rows: minmax(92px, 1fr); gap: 4px; }
 .dow { padding: 0 8px 4px; font-size: 13px; font-weight: 650; color: var(--ink-2); }

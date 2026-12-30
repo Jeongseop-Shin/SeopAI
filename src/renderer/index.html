@@ -78,6 +78,13 @@
         <button type="button" class="plain" id="month-today">오늘로</button>
         <p class="followed" role="status" hidden></p>
       </header>
+      <div class="cal-bar">
+        <div class="ledger-tabs" id="cal-tabs" role="group" aria-label="달력에 보일 일정">
+          <button type="button" data-cal="mine" aria-pressed="true">내 일정</button>
+          <button type="button" data-cal="away" aria-pressed="false">휴가 일정</button>
+        </div>
+        <p id="away-note" role="status" hidden></p>
+      </div>
       <div class="month-wrap">
         <div class="month" id="month"></div>
         <aside class="day-panel">

@@ -17,6 +17,7 @@ const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeetin
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
+const { away: readAway } = require('./daou/away');
 const { createGen } = require('./gen');
 const { createPortainer } = require('./portainer');
 const { createGitea } = require('./gitea');
@@ -246,6 +247,9 @@ async function remindSoon() {
 
 const daou = { tried: 0, at: 0, login: false, problem: '' }; // login은 다시 로그인해야 하는지
 let following = null;
+const NOBODY = { url: '', people: 0, from: '', to: '', list: [], problem: '' };
+let away = NOBODY; // 다른 사람의 휴가. 남의 일정이라 저장하지 않고 켜져 있는 동안만 기억한다
+const awayNow = () => (settings.get().practice || away.url !== settings.get().daouUrl ? NOBODY : away);
 /**
  * 다우오피스에서 직접 잡거나 바꾼 예약과 휴가를 달력에 맞추고, 휴가가 승인되거나 반려됐으면 알린다.
  * 오류를 던지지 않는다. 안 되면 가진 것을 그대로 두고 다음에 다시 한다.
@@ -258,7 +262,7 @@ function followDaou() {
 }
 async function follow(cfg) {
   const url = cfg.daouUrl;
-  const shown = () => JSON.stringify([slips.list(), outside.get(url)]);
+  const shown = () => JSON.stringify([slips.list(), outside.get(url), away]);
   const before = shown();
   const news = [];
   Object.assign(daou, { tried: Date.now(), login: false, problem: '' });
@@ -276,6 +280,14 @@ async function follow(cfg) {
       if (daou.login) break;
     }
   }
+  if (!daou.login) {
+    // 이것만 안 되는 것은 권한 문제일 수 있어서 내 일정을 맞춘 것과 따로 알린다
+    const next = await readAway({ today: when.today(), read: live.reader(url) })
+      .catch(() => ({ ...(away.url === url ? away : NOBODY), problem: '다른 사람의 휴가를 읽지 못했어요. 다우오피스에서 휴가현황이 열리는지 확인해 주세요.' }));
+    const now = settings.get();
+    if (now.practice || now.daouUrl !== url) return;
+    away = { problem: '', ...next, url };
+  }
   if (!daou.problem) daou.at = Date.now();
   for (const { state, fields, note } of news) {
     notify({
@@ -288,7 +300,7 @@ async function follow(cfg) {
 /** 사내 AI 생성 서버 화면 */
 const gen = createGen({ BrowserWindow, session, shell });
 
-const daouState = () => ({ slips: slips.list(), outside: fetched(), daou });
+const daouState = () => ({ slips: slips.list(), outside: fetched(), away: awayNow(), daou });
 
 let found = null; // 아직 바꾸지 않은 새 버전
 let lookedAt = 0;
@@ -1071,6 +1083,8 @@ const api = {
     return 'going';
   })(),
   openDaou: () => { live.show(settings.get().daouUrl); },
+  /** 관심 캘린더에 사람을 추가하는 다우오피스 화면 */
+  openAway: () => { live.show(settings.get().daouUrl, live.AWAY); },
   openGen: () => gen.open(settings.get().genUrl),
   browseGen: () => gen.browse(settings.get().genUrl),
   /** 포테이너 토큰을 확인하고 저장한다. 토큰은 화면으로 돌려주지 않는다. */
@@ -1192,6 +1206,7 @@ const api = {
     await following;
     await live.logout(settings.get().daouUrl, paths.loginFile());
     outside.forget();
+    away = NOBODY;
     Object.assign(daou, { tried: Date.now(), at: 0, login: true });
   },
 };

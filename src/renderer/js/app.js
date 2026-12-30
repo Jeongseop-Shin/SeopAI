@@ -295,8 +295,8 @@ seop.version().then(({ date, hash, news, hidden, packaged }) => {
 // -------------------------------------------------------------------- 시작
 
 seop.onDaouReady(() => { toast('다우오피스에 로그인했어요'); document.dispatchEvent(new Event('daou-ready')); });
-seop.onFollowed(({ slips, outside, daou, changed }) => {
-  Object.assign(S, { slips, outside, daou });
+seop.onFollowed(({ slips, outside, away, daou, changed }) => {
+  Object.assign(S, { slips, outside, away, daou });
   if (changed) paint();
   else paintFollowed();
 });
