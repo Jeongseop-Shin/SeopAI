@@ -14,6 +14,9 @@ function home() {
 
 module.exports = {
   home,
+  dbFile: () => path.join(home(), 'seopai.db'),
+  backupFile: () => path.join(home(), 'seopai-backup.db'), // 하루에 한 번 뜨는 사본
+  // 아래의 JSON은 DB로 옮기기 전에 쓰던 파일. 옮긴 뒤에도 지우지 않는다(move.js)
   settingsFile: () => path.join(home(), 'settings.json'),
   todosFile: () => path.join(home(), 'todos.json'),
   slipsFile: () => path.join(home(), 'slips.json'),
@@ -22,6 +25,7 @@ module.exports = {
   loginFile: () => path.join(home(), 'daou-login.bin'),
   msLoginFile: () => path.join(home(), 'ms-login.bin'),
   portainerFile: () => path.join(home(), 'portainer.bin'),
+  giteaFile: () => path.join(home(), 'gitea.bin'),
   msFile: () => path.join(home(), 'ms.json'),
   inboxFile: () => path.join(home(), 'inbox.json'),
   meetingsDir: () => path.join(home(), 'meetings'),

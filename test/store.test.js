@@ -6,8 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 process.env.SEOPAI_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'seopai-'));
-const { todos, slips, settings } = require('../src/main/store');
-test.after(() => fs.rmSync(process.env.SEOPAI_HOME, { recursive: true, force: true }));
+const { todos, slips, settings, stop } = require('../src/main/store');
+test.after(() => { stop(); fs.rmSync(process.env.SEOPAI_HOME, { recursive: true, force: true }); });
 
 test('할 일 추가, 수정, 삭제, 되돌리기', () => {
   const [a, b] = todos.add([{ task: '하나', date: '2026-12-18' }, { task: '둘' }]);
@@ -20,8 +20,9 @@ test('할 일 추가, 수정, 삭제, 되돌리기', () => {
 });
 
 test('연습 신청서는 마무리로 바꿀 수 없다', () => {
-  const [practice] = slips.add({ type: 'room', fields: {}, status: 'practice' });
-  const [handed] = slips.add({ type: 'leave', fields: {}, status: 'handed' });
+  slips.put({ type: 'room', fields: {}, status: 'practice' });
+  slips.put({ type: 'leave', fields: {}, status: 'handed' });
+  const [handed, practice] = slips.list();
   slips.setDone(practice.id, true);
   const list = slips.setDone(handed.id, true);
   assert.deepEqual(list.map((s) => s.status), ['done', 'practice']);
@@ -56,6 +57,13 @@ test('AI 생성 서버 주소는 http도 받고 주소만 남긴다', () => {
   assert.throws(() => settings.save({ genUrl: 'file:///c:/x' }), /AI 생성/);
   assert.throws(() => settings.save({ genUrl: 'http://' }), /AI 생성/);
   assert.equal(settings.save({ genUrl: '' }).genUrl, '');
+});
+
+test('깃 서버는 저장소 링크를 붙여넣어도 주소만 남긴다', () => {
+  assert.equal(settings.save({ gitUrl: 'https://git.example/team/web/src/branch/main' }).gitUrl, 'https://git.example');
+  assert.equal(settings.save({ gitUrl: 'git.example:3000/team' }).gitUrl, 'https://git.example:3000');
+  assert.throws(() => settings.save({ gitUrl: 'http://git.example/team/web' }), /깃 서버 주소는 https/);
+  assert.equal(settings.save({ gitUrl: '' }).gitUrl, '');
 });
 
 test('포테이너 주소는 https나 사내 IP만 받는다', () => {

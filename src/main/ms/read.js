@@ -40,12 +40,12 @@ function chatSource(messages, me, since, person) {
     .filter((m) => m.messageType === 'message' && !m.deletedDateTime && m.from?.user?.id && m.from.user.id !== me.id
       && after(m.createdDateTime, since))
     .sort((a, b) => Date.parse(a.createdDateTime) - Date.parse(b.createdDateTime))
-    .map((m) => ({ at: m.createdDateTime, who: m.from.user.displayName || person?.name || '상대', text: plain(m.body?.content) }))
+    .map((m) => ({ id: m.id, key: m.from.user.id, at: m.createdDateTime, who: m.from.user.displayName || person?.name || '상대', text: plain(m.body?.content) }))
     .filter((m) => m.text);
   if (!theirs.length) return null;
   const last = theirs[theirs.length - 1];
   const text = theirs.map((m) => `${m.text}`).join('\n').slice(-LIMIT);
-  return { kind: 'teams', who: person?.name || last.who, date: localDate(last.at), at: last.at, count: theirs.length, text };
+  return { kind: 'teams', who: person?.name || last.who, date: localDate(last.at), at: last.at, count: theirs.length, text, messages: theirs };
 }
 
 /** 답장 메일 아래에 딸려 온 옛 메일을 자른다. uniqueBody가 없을 때를 위한 것이다. */
@@ -66,6 +66,7 @@ function mailSource(mail, me) {
   const body = cutQuote(plain(mail.uniqueBody?.content || mail.bodyPreview || ''));
   const subject = String(mail.subject || '').trim();
   const who = from.name || from.address;
+  const text = `제목: ${subject}\n\n${body}`.slice(0, LIMIT);
   return {
     kind: 'mail',
     who,
@@ -74,7 +75,8 @@ function mailSource(mail, me) {
     date: localDate(mail.receivedDateTime),
     at: mail.receivedDateTime,
     count: 1,
-    text: `제목: ${subject}\n\n${body}`.slice(0, LIMIT),
+    text,
+    messages: [{ id: mail.id, key: from.address.toLowerCase(), at: mail.receivedDateTime, who, text }],
   };
 }
 

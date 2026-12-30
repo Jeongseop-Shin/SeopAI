@@ -48,7 +48,8 @@ function mailCard(item) {
     try {
       const slip = await seop.inboxSlip(item.id, 'reply');
       const card = slipCard(slip);
-      say(mine(`${item.who}님에게 ${item.kind === 'mail' ? '메일 ' : ''}답장`), card);
+      post({ role: 'user', body: `${item.who}님에게 ${item.kind === 'mail' ? '메일 ' : ''}답장` });
+      postSlip(slip, card);
       card.querySelector('textarea').focus();
     } catch (err) { fail(err); }
   };
@@ -56,7 +57,9 @@ function mailCard(item) {
     error.textContent = '';
     try {
       const slip = await seop.inboxSlip(item.id, 'room');
-      say(mine(`${item.who}님과 회의실 잡기`), (await roomChoice(slip)) || slipCard(slip));
+      const card = (await roomChoice(slip)) || slipCard(slip);
+      post({ role: 'user', body: `${item.who}님과 회의실 잡기` });
+      postSlip(slip, card);
     } catch (err) { fail(err); }
   };
   const copy = async () => {

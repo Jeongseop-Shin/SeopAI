@@ -109,7 +109,7 @@ async function leaves({ slips, before, work, today, read }) {
   for (const s of mine.filter((x) => x.docId && ['sent', 'handed', 'unsure'].includes(x.status)).slice(0, 30)) {
     const now = await stateOf(s.docId);
     if (!now.state || now.state === s.status) continue;
-    patches.push([s.id, { status: now.state }]);
+    patches.push([s.id, { status: now.state, ...(now.note && { note: now.note }) }]);
     tell(now, s.fields);
   }
   // 문서 번호 없이 사람이 마무리한 신청(병가 등)은 같은 날 같은 종류의 휴가와 잇는다

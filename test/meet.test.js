@@ -14,6 +14,7 @@ const { EventEmitter } = require('node:events');
 const { createMeetings, pieces } = require('../src/main/meet/meetings');
 const { readMeeting, askMeeting } = require('../src/main/interpret');
 
+const store = require('../src/main/store');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'seop-meet-'));
 const QUIET = () => new Float32Array(1600);
 
@@ -117,14 +118,16 @@ test('받아 적기: 다시 듣다가 실패하면 빠른 모델이 적은 글�
 });
 
 function setupMeetings({ words = ['가요'], summarize, answer } = {}) {
-  const dir = tmp();
+  store.stop();
+  process.env.SEOPAI_HOME = tmp(); // 시험마다 새 자료로 시작한다
+  const box = store.meets;
   const sent = [];
   let id = 0;
   let clock = Date.parse('2026-12-22T01:00:00Z');
   const calls = [];
   const opened = [];
   const meetings = createMeetings({
-    dir,
+    box,
     hear: async (model) => { opened.push(model); return (on) => createTranscriber(fakeEars(words), on); },
     summarize: summarize || (async (lines, opts) => {
       calls.push({ lines: lines.map((l) => l.text), before: opts.before });
@@ -139,11 +142,11 @@ function setupMeetings({ words = ['가요'], summarize, answer } = {}) {
   let word = 0;
   const loud = () => { meetings.feed(WORD(word)); word += 1; };
   const say = async (n = 1) => { for (let i = 0; i < n; i += 1) { loud(); meetings.feed(QUIET()); meetings.feed(QUIET()); meetings.feed(QUIET()); } await settled(); };
-  return { dir, sent, calls, opened, meetings, say, loud };
+  return { box, sent, calls, opened, meetings, say, loud };
 }
 
-test('회의: 확정 문장은 바로 파일에 남고, 끝내면 정리해서 저장한다', async () => {
-  const { dir, sent, calls, opened, meetings, say } = setupMeetings({ words: ['첫 문장', '둘째', '셋째', '넷째'] });
+test('회의: 확정 문장은 바로 저장되고, 끝내면 정리해서 저장한다', async () => {
+  const { box, sent, calls, opened, meetings, say } = setupMeetings({ words: ['첫 문장', '둘째', '셋째', '넷째'] });
   const m = await meetings.start({ title: '', model: 'light' });
   assert.equal(m.title, '12월 22일 회의');
   assert.equal(m.model, 'light');
@@ -151,7 +154,7 @@ test('회의: 확정 문장은 바로 파일에 남고, 끝내면 정리해서 �
   await assert.rejects(meetings.start({ title: 'x' }), /이미/);
   assert.equal(meetings.busy(), true);
   await say(2);
-  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'm1.json'), 'utf8'));
+  const onDisk = box.get('m1');
   assert.deepEqual(onDisk.lines.map((l) => l.text), ['첫 문장', '둘째']);
   assert.equal(onDisk.status, 'live');
   assert.ok(sent.some((e) => e.type === 'line' && e.live.id === 'm1'));
@@ -199,11 +202,11 @@ test('회의 없이 끝내도 정리를 부르지 않는다', async () => {
 });
 
 test('앱이 꺼져서 끝내지 못한 회의는 끊긴 회의가 되고, 다시 정리할 수 있다', async () => {
-  const { dir, meetings, say } = setupMeetings({ words: ['하나', '두울'] });
+  const { box, meetings, say } = setupMeetings({ words: ['하나', '두울'] });
   await meetings.start({ title: '끊길 회의' });
   await say(2);
-  // 앱이 꺼졌다가 켜진다: 같은 폴더로 새로 만든다
-  const fresh = createMeetings({ dir, hear: async () => (on) => createTranscriber(fakeEars(['x']), on), summarize: async (lines) => ({ summary: [`${lines.length}문장 정리`], decisions: [], todos: [], next: '' }), answer: async () => '', send: () => {}, newId: () => 'n1', today: () => '2026-12-22' });
+  store.stop(); // 앱이 꺼졌다가 켜진다
+  const fresh = createMeetings({ box, hear: async () => (on) => createTranscriber(fakeEars(['x']), on), summarize: async (lines) => ({ summary: [`${lines.length}문장 정리`], decisions: [], todos: [], next: '' }), answer: async () => '', send: () => {}, newId: () => 'n1', today: () => '2026-12-22' });
   fresh.recover();
   assert.equal(fresh.list()[0].status, 'cut');
   const m = await fresh.redo('m1');
@@ -216,8 +219,9 @@ test('긴 기록은 나눠서 이어 붙여 정리한다', async () => {
   const split = pieces(long);
   assert.ok(split.length >= 2);
   assert.equal(split.flat().length, 300);
-  const { dir, calls, meetings } = setupMeetings();
-  fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify({ id: 'old', title: '긴 회의', date: '2026-12-21', startedAt: 1, status: 'done', lines: long, notes: null }));
+  const { box, calls, meetings } = setupMeetings();
+  box.put({ id: 'old', title: '긴 회의', date: '2026-12-21', startedAt: 1, status: 'done', notes: null });
+  long.forEach((l) => box.addLine('old', l));
   await meetings.redo('old');
   assert.equal(calls.length, split.length);
   assert.equal(calls[0].before, null);
@@ -231,13 +235,16 @@ test('기록에서 묻기, 할 일 넣은 표시, 이름 바꾸기, 지우기', 
   assert.equal(await meetings.ask('', '마감이 언제야?'), '1문장에서: 마감이 언제야?');
   assert.throws(() => meetings.remove('m1'), /받아 적는 중/);
   await meetings.stop();
-  assert.equal(meetings.marked('m1', ['보고서 쓰기']).notes.added[0], '보고서 쓰기');
+  const [id] = store.todos.put([{ task: '보고서 쓰기' }]);
+  assert.deepEqual(meetings.marked('m1', [['보고서 쓰기', id]]).notes.added, ['보고서 쓰기']);
   assert.equal(meetings.rename('m1', '  3월 예산  ').title, '3월 예산');
   assert.equal(await meetings.ask('m1', '뭐였지'), '1문장에서: 뭐였지');
   meetings.remove('m1');
   assert.equal(meetings.list().length, 0);
-  assert.equal(meetings.get('../../etc/passwd'), null); // 폴더 밖은 못 읽는다
+  assert.equal(meetings.get('m1'), null);
 });
+
+test.after(() => store.stop());
 
 test('정리가 실패하면 회의는 그대로 끝나고 오류만 알린다', async () => {
   const { sent, meetings, say } = setupMeetings({ summarize: async () => { throw new Error('Ollama 꺼짐'); } });

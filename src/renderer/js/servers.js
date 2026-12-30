@@ -3,13 +3,11 @@
  * 서버: 포테이너의 컨테이너 목록을 보기 전용으로 보여 준다. 켜고 끄는 버튼은 두지 않는다.
  * 이 화면을 보는 동안만 30초마다 다시 확인한다. 사용량은 줄을 펼쳤을 때 그 컨테이너만 묻는다.
  */
-const LEVEL = { ok: '정상', bad: '이상', off: '꺼짐' };
+const LEVEL = { bad: '이상', off: '꺼짐', ok: '정상' };
 const SRV_EVERY = 30 * 1000;
 const srv = { servers: null, at: 0, error: '', busy: false, server: 0, level: '', find: '', open: new Map() }; // open: 펼친 줄 -> 사용량
 
-const countOf = (items, level) => items.filter((i) => i.level === level).length;
-const countText = (items) => ['bad', 'off', 'ok'].filter((l) => countOf(items, l)).map((l) => `${LEVEL[l]} ${countOf(items, l)}`).join(', ');
-const clockText = (at) => new Date(at).toTimeString().slice(0, 5);
+const countText = (items) => Object.keys(LEVEL).filter((l) => countOf(items, l)).map((l) => `${LEVEL[l]} ${countOf(items, l)}`).join(', ');
 const sizeText = (bytes) => (bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(bytes >= 10 * 2 ** 30 ? 0 : 1)}GB` : `${Math.round(bytes / 2 ** 20)}MB`);
 const keyOf = (server, item) => `${server.id}/${item.id}`;
 
@@ -28,14 +26,24 @@ function serverTabs(list) {
 }
 
 function detailOf(item, usage) {
-  const pair = (name, value) => el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: value }));
   const use = (text) => (!item.running ? '켜져 있을 때만 나와요' : usage?.error ? '읽지 못했어요' : usage ? text(usage) : '재고 있어요');
-  return el('dl', {},
-    pair('CPU', use((u) => `서버 전체의 ${u.cpu < 10 ? u.cpu.toFixed(1) : Math.round(u.cpu)}%`)),
-    pair('메모리', use((u) => `${sizeText(u.memory)}${u.limit ? ` / ${sizeText(u.limit)}` : ''}`)),
-    pair('포트', item.ports.join(', ') || '밖으로 연 포트 없음'),
-    pair('이미지', item.image),
-    pair('ID', item.id));
+  return factList([
+    ['CPU', use((u) => `서버 전체의 ${u.cpu < 10 ? u.cpu.toFixed(1) : Math.round(u.cpu)}%`)],
+    ['메모리', use((u) => `${sizeText(u.memory)}${u.limit ? ` / ${sizeText(u.limit)}` : ''}`)],
+    ['포트', item.ports.join(', ') || '밖으로 연 포트 없음'],
+    ['이미지', item.image],
+    ['ID', item.id],
+  ]);
+}
+
+/** 자세한 내용 아래에, 로그를 읽고 답하는 비서로 잇는 버튼을 둔다. */
+function serverMore(item, usage) {
+  const box = document.createDocumentFragment();
+  box.append(detailOf(item, usage), el('div', { className: 'chips' }, el('button', {
+    type: 'button', className: 'chip', textContent: item.level === 'ok' ? '로그에 문제가 있는지 묻기' : '왜 이런지 묻기',
+    onclick: () => askNow(item.level === 'ok' ? `${item.name} 컨테이너 로그에 문제 있어?` : `${item.name} 컨테이너가 왜 이래? 로그 보고 원인 찾아줘`),
+  })));
+  return box;
 }
 
 async function measure(server, item) {
@@ -52,18 +60,16 @@ function serverRow(server, item) {
   const key = keyOf(server, item);
   const open = srv.open.has(key);
   const ports = [...new Set(item.ports.map((p) => p.split(' ')[0]))];
-  const row = el('button', { type: 'button', ariaExpanded: String(open) },
-    el('i', { title: LEVEL[item.level] }),
-    el('b', { textContent: item.name }),
-    ports.length > 0 && el('small', { textContent: `:${ports.slice(0, 3).join(' :')}${ports.length > 3 ? ` 외 ${ports.length - 3}개` : ''}`, title: '밖으로 연 포트' }),
-    el('span', { textContent: item.text.replace(/^켜진 지 (.+)$/, '$1째') }));
-  row.dataset.key = key;
-  row.onclick = () => {
-    if (open) srv.open.delete(key);
-    else { srv.open.set(key, null); measure(server, item); }
-    paintServers();
-  };
-  return el('li', { className: item.level }, row, open && detailOf(item, srv.open.get(key)));
+  return ledgerRow({
+    key, level: item.level, state: LEVEL[item.level], name: item.name, noteTitle: '밖으로 연 포트',
+    note: ports.length > 0 && `:${ports.slice(0, 3).join(' :')}${ports.length > 3 ? ` 외 ${ports.length - 3}개` : ''}`,
+    text: item.text.replace(/^켜진 지 (.+)$/, '$1째'), open, more: open && serverMore(item, srv.open.get(key)),
+    toggle: () => {
+      if (open) srv.open.delete(key);
+      else { srv.open.set(key, null); measure(server, item); }
+      paintServers();
+    },
+  });
 }
 
 /** 이상한 것을 맨 위에 모으고, 나머지는 묶음별로 나눈다. 묶음이 없는 것은 맨 아래. */
@@ -88,32 +94,25 @@ function paintServers() {
   $('srv-body').hidden = !list;
   if (!list) return;
 
-  const focused = document.activeElement?.dataset?.key; // 다시 그려도 키보드 위치를 지킨다
-  if (!list.some((s) => s.id === srv.server)) srv.server = 0;
-  $('srv-tabs').replaceChildren(...serverTabs(list));
+  keepFocus('page-servers', () => {
+    if (!list.some((s) => s.id === srv.server)) srv.server = 0;
+    $('srv-tabs').replaceChildren(...serverTabs(list));
+    const here = list.filter((s) => !srv.server || s.id === srv.server);
+    const all = here.flatMap((s) => s.items);
+    if (srv.level && !countOf(all, srv.level)) srv.level = '';
+    ledgerChips($('srv-levels'), all, LEVEL, srv.level, (level) => { srv.level = level; paintServers(); });
 
-  const here = list.filter((s) => !srv.server || s.id === srv.server);
-  const all = here.flatMap((s) => s.items);
-  if (srv.level && !countOf(all, srv.level)) srv.level = '';
-  $('srv-levels').replaceChildren(...['', 'bad', 'off', 'ok'].filter((level) => !level || countOf(all, level)).map((level) => {
-    const button = el('button', { type: 'button', className: level, ariaPressed: String(srv.level === level) }, level ? LEVEL[level] : '전체', el('small', { textContent: level ? countOf(all, level) : all.length }));
-    button.dataset.key = `level/${level}`;
-    button.onclick = () => { srv.level = level; paintServers(); };
-    return button;
-  }));
-
-  const words = srv.find.toLowerCase().split(/\s+/).filter(Boolean);
-  const fits = (i) => (!srv.level || i.level === srv.level) && words.every((w) => `${i.name} ${i.group} ${i.image} ${i.ports.join(' ')}`.toLowerCase().includes(w));
-  const picky = srv.level || words.length;
-  const shown = here.map((s) => ({ ...s, rows: s.items.filter(fits) })).filter((s) => s.rows.length || (s.down && !picky));
-  const spec = ({ host }) => [host.cpu && `CPU ${host.cpu}코어`, host.memory && `메모리 ${sizeText(host.memory)}`].filter(Boolean).join(', ');
-  $('srv-list').replaceChildren(...shown.map((s) => el('section', {},
-    el('h2', {}, s.name, el('small', { textContent: spec(s) })),
-    s.down ? el('p', { className: 'empty', textContent: '이 서버는 상태를 읽지 못했어요. 꺼져 있거나 포테이너와 연결이 끊겼을 수 있어요.' })
-      : el('div', { className: 'srv-groups' }, ...groupsOf(s.rows).map((g) => el('div', { className: g.rank ? 'srv-group' : 'srv-group bad' },
-        el('h3', { textContent: g.name }), el('ul', {}, ...g.rows.map((i) => serverRow(s, i)))))))));
-  if (!shown.length) $('srv-list').append(el('p', { className: 'empty', textContent: all.length ? '조건에 맞는 컨테이너가 없어요.' : '볼 수 있는 컨테이너가 없어요. 포테이너 계정의 권한을 확인해 주세요.' }));
-  if (focused) document.querySelector(`#page-servers [data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    const words = wordsOf(srv.find);
+    const fits = (i) => (!srv.level || i.level === srv.level) && hasWords(words, i.name, i.group, i.image, ...i.ports);
+    const picky = srv.level || words.length;
+    const shown = here.map((s) => ({ ...s, rows: s.items.filter(fits) })).filter((s) => s.rows.length || (s.down && !picky));
+    const spec = ({ host }) => [host.cpu && `CPU ${host.cpu}코어`, host.memory && `메모리 ${sizeText(host.memory)}`].filter(Boolean).join(', ');
+    $('srv-list').replaceChildren(...shown.map((s) => el('section', {},
+      el('h2', {}, s.name, el('small', { textContent: spec(s) })),
+      s.down ? el('p', { className: 'empty', textContent: '이 서버는 상태를 읽지 못했어요. 꺼져 있거나 포테이너와 연결이 끊겼을 수 있어요.' })
+        : ledgerGroups(groupsOf(s.rows).map((g) => ({ name: g.name, first: !g.rank, rows: g.rows.map((i) => serverRow(s, i)) }))))));
+    if (!shown.length) $('srv-list').append(el('p', { className: 'empty', textContent: all.length ? '조건에 맞는 컨테이너가 없어요.' : '볼 수 있는 컨테이너가 없어요. 포테이너 계정의 권한을 확인해 주세요.' }));
+  });
 }
 
 async function loadServers() {
@@ -137,7 +136,7 @@ async function loadServers() {
 $('srv-check').onclick = loadServers;
 $('srv-portainer').onclick = () => seop.openServer().catch((err) => toast(err.message));
 $('srv-find').addEventListener('input', () => { srv.find = $('srv-find').value; paintServers(); });
-setInterval(() => { if (pageNow() === 'servers' && !document.hidden) loadServers(); }, SRV_EVERY);
+setInterval(() => { if (S.server.ready && pageNow() === 'servers' && !document.hidden) loadServers(); }, SRV_EVERY);
 document.addEventListener('visibilitychange', () => {
-  if (pageNow() === 'servers' && !document.hidden && Date.now() - srv.at > SRV_EVERY) loadServers();
+  if (S.server.ready && pageNow() === 'servers' && !document.hidden && Date.now() - srv.at > SRV_EVERY) loadServers();
 });

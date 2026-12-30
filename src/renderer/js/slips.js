@@ -5,13 +5,15 @@ const SLIPS = {
   leave: { title: '휴가 신청', form: leaveForm, go: '도장 찍고 신청하기' },
   teams: { title: 'Teams 메시지', form: teamsForm, go: '도장 찍고 보내기' },
   mail: { title: '메일', form: mailForm, go: '도장 찍고 보내기' },
+  pr: { title: 'PR 처리', form: prForm, go: '도장 찍기' },
 };
 const STATUS = {
   practice: '연습', booked: '예약됨', cancelled: '취소함', unsure: '예약됐는지 확인 필요', handed: '다우오피스에서 마무리 필요', done: '마무리함',
-  sent: '결재 진행 중', approved: '승인됨', returned: '반려됨', posted: '보냄',
+  sent: '결재 진행 중', approved: '승인됨', returned: '반려됨', posted: '보냄', // PR은 '처리함'
 };
-const UNSURE = { leave: '올라갔는지 확인 필요', teams: '갔는지 Teams에서 확인 필요', mail: '갔는지 보낸 편지함에서 확인 필요' };
-const statusOf = (s) => (s.status === 'unsure' && UNSURE[s.type]) || STATUS[s.status];
+const UNSURE = { leave: '올라갔는지 확인 필요', teams: '갔는지 Teams에서 확인 필요', mail: '갔는지 보낸 편지함에서 확인 필요', pr: '됐는지 깃 서버에서 확인 필요' };
+const PR_ACTS = { merge: ['머지', '머지하기'], approve: ['승인', '승인하기'], comment: ['댓글', '댓글 남기기'], reject: ['변경 요청', '변경 요청하기'] };
+const statusOf = (s) => (s.type === 'pr' && s.status === 'posted' && '처리함') || (s.status === 'unsure' && UNSURE[s.type]) || STATUS[s.status];
 
 const row = (label, ...fields) => el('div', { className: 'row' }, el('span', { textContent: label }), el('div', {}, ...fields));
 const seal = () => el('span', { className: 'seal', textContent: sealText(S.settings.seal) });
@@ -41,8 +43,9 @@ async function roomChoice(slip) {
   const open = (change, words) => {
     card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     card.classList.add('chosen');
-    const next = slipCard({ ...slip, fields: { ...f, said: '', ...change } });
-    say(mine(words), next);
+    const next = { ...slip, fields: { ...f, said: '', ...change } };
+    post({ role: 'user', body: words });
+    postSlip(next, slipCard(next));
   };
   // 인원에 맞는 방을 맨 앞에 두고 추천이라고 적는다
   const free = out.rooms.filter((r) => r.free).sort((a, b) => (b.id === out.pick) - (a.id === out.pick));
@@ -62,7 +65,7 @@ async function roomChoice(slip) {
       card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
       card.classList.add('chosen');
       await seop.cancel(slip.id);
-      say(reply('그만뒀어요. 아무것도 예약하지 않았어요.'));
+      post({ body: '그만뒀어요. 아무것도 예약하지 않았어요.' });
     } }), el('small', { textContent: '아직 예약하지 않았어요. 고르면 신청서가 열려요.' })));
   return card;
 }
@@ -499,7 +502,7 @@ function teamsForm({ fields }) {
     separate: () => false,
     label: () => (to.value ? `도장 찍고 ${to.selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '')}님에게 보내기` : ''),
     problem: () => (!loaded ? '받는 사람 목록을 불러오고 있어요.' : failed || (!to.value ? '받는 사람을 골라 주세요.' : !text.value.trim() ? '보낼 내용을 적어 주세요.' : '')),
-    read: () => ({ chatId: to.value, text: text.value }),
+    read: () => ({ chatId: loaded && !failed ? to.value : fields.chatId || '', text: text.value }),
     rows: [row('받는 사람', to, hint), row('내용', text)],
     init: (node) => to.addEventListener('change', () => node.dispatchEvent(new Event('slip-info'))),
   };
@@ -554,7 +557,32 @@ function mailForm({ fields }) {
       return !text.value.trim() ? '보낼 내용을 적어 주세요.' : '';
     },
     read: () => ({ to: to.value, subject: subject.value, text: text.value }),
+    draft: () => ({ to: to.value || fields.to || '', subject: subject.value, text: text.value }), // 주소를 찾기 전이면 말한 이름을 남긴다
     rows: [row('받는 사람', to, list, hint), row('제목', subject), row('내용', text)],
+  };
+}
+
+/** 깃 서버의 PR을 머지하거나 리뷰하는 신청서 */
+function prForm({ fields: f }) {
+  const group = `pr-${crypto.randomUUID()}`;
+  const acts = el('div', { className: 'spans', role: 'radiogroup', ariaLabel: '할 일' }, ...Object.entries(PR_ACTS).map(([value, [label]]) =>
+    el('label', {}, el('input', { type: 'radio', name: group, value, checked: value === f.action }), el('span', { textContent: label }))));
+  const note = el('textarea', { rows: 3, maxLength: 4000, ariaLabel: '남길 말', value: f.note || '' });
+  const said = row('남길 말', note);
+  const act = () => acts.querySelector('input:checked')?.value || '';
+  const link = el('button', { type: 'button', className: 'link', textContent: `#${f.number} ${f.title}`, title: '브라우저에서 열기', onclick: () => openGit(f.repo, f.number) });
+  return {
+    separate: () => false,
+    label: () => (act() ? `도장 찍고 ${PR_ACTS[act()][1]}` : ''),
+    problem: () => (!act() ? '무엇을 할지 골라 주세요.' : ['comment', 'reject'].includes(act()) && !note.value.trim() ? '남길 말을 적어 주세요.' : ''),
+    read: () => ({ action: act(), note: note.value }),
+    rows: [row('PR', link, el('small', { className: 'hint', textContent: `${f.repo}, ${f.who}` })), row('브랜치', el('span', { textContent: `${f.from} → ${f.into}` })),
+      row('바뀐 것', el('span', { textContent: `파일 ${f.files}개, +${f.add} -${f.del}` })), acts, said],
+    init: (node) => {
+      const paint = () => { said.hidden = act() === 'merge'; node.dispatchEvent(new Event('slip-info')); };
+      acts.addEventListener('change', paint);
+      paint();
+    },
   };
 }
 
@@ -569,6 +597,7 @@ function slipCard(slip) {
   function promise() {
     if (slip.practice) return '연습, 실제로 신청되지 않아요';
     if (slip.type === 'teams' || slip.type === 'mail') return '도장을 찍으면 바로 보내져요';
+    if (slip.type === 'pr') return '도장을 찍으면 깃 서버에 바로 반영돼요';
     if (slip.type === 'room') return '도장을 찍으면 실제로 예약돼요';
     if (form.separate()) return '마무리는 다우오피스에서 직접';
     return slip.auto ? '도장을 찍으면 결재요청까지 올라가요' : '결재요청은 직접 눌러요';
@@ -586,6 +615,16 @@ function slipCard(slip) {
     if (!go.disabled) go.lastChild.textContent = goText();
   });
   form.init?.(card);
+  // 쓰는 대로 저장해서, 앱을 껐다 켜도 이어서 쓸 수 있게 한다
+  let saved = '';
+  const keep = saveSoon(() => {
+    if (card.matches('.done, .dropped')) return;
+    const now = (form.draft || form.read)();
+    if (JSON.stringify(now) === saved) return;
+    saved = JSON.stringify(now);
+    seop.keepSlip(slip.id, now).catch(console.error);
+  });
+  for (const name of ['input', 'change', 'click', 'keyup', 'slip-info']) card.addEventListener(name, keep);
   if (slip.type === 'mail') go.lastChild.textContent = goText();
   const lock = (on) => card.querySelectorAll('input, select, textarea, button').forEach((n) => {
     if (on) { n.dataset.was = n.disabled; n.disabled = true; } else n.disabled = n.dataset.was === 'true';
@@ -601,6 +640,7 @@ function slipCard(slip) {
     const fields = form.read();
     const label = go.lastChild.textContent;
     if (slip.type === 'teams' || slip.type === 'mail') go.lastChild.textContent = '보내고 있어요.';
+    else if (slip.type === 'pr') go.lastChild.textContent = '깃 서버에 보내고 있어요.';
     else if (!slip.practice && slip.type === 'room') go.lastChild.textContent = '예약하고 있어요. 10초쯤 걸려요.';
     else if (!slip.practice && !form.separate()) go.lastChild.textContent = '신청하고 있어요. 30초쯤 걸려요.';
     lock(true);
@@ -608,7 +648,7 @@ function slipCard(slip) {
       const done = await seop.approve(slip.id, fields);
       spot.append(seal());
       card.classList.add('done');
-      say(reply(done.text));
+      post({ body: done.text });
       form.sent?.();
       if (slip.type === 'leave') document.dispatchEvent(new Event('leave-sent'));
       await refresh();
@@ -624,9 +664,26 @@ function slipCard(slip) {
     lock(true);
     await seop.cancel(slip.id);
     card.classList.add('dropped');
-    say(reply('취소했어요. 아무것도 신청하지 않았어요.'));
+    post({ body: '취소했어요. 아무것도 신청하지 않았어요.' });
     $('input').focus();
   };
+  return card;
+}
+
+/** 다시 켰을 때 대화에 짧게 보이는 신청서. 쓰다 만 것은 눌러서 이어 쓴다. */
+function slipBrief({ slip, body }) {
+  if (!slip) return el('p', { className: 'reply dim', textContent: `${body} 신청서는 취소했거나 지웠어요.` });
+  const f = slip.fields;
+  const draft = slip.status === 'draft';
+  const line = !draft ? slipLine(slip) : {
+    room: [f.title, f.date && shortDate(f.date), f.start && `${f.start}~${f.end}`],
+    leave: [f.kind, f.date && shortDate(f.date)],
+    pr: [`#${f.number}`, f.title],
+  }[slip.type] || [f.to && `${f.to}님에게`, f.subject || String(f.text || '').slice(0, 40)];
+  const card = el('article', { className: `slip brief ${slip.type}${draft ? '' : ' done'}` },
+    el('header', {}, el('h3', { textContent: SLIPS[slip.type].title }), el('small', { textContent: draft ? '쓰던 신청서' : statusOf(slip) })),
+    el('p', { textContent: line.filter(Boolean).join(', ') || '아직 적은 것이 없어요' }),
+    draft && el('button', { type: 'button', className: 'plain', textContent: '이어서 쓰기', onclick: () => card.replaceWith(slipCard(slip)) }));
   return card;
 }
 
@@ -635,9 +692,10 @@ function slipCard(slip) {
 function slipLine(s) {
   const f = s.fields;
   if (s.type === 'room') return [f.title || f.room || '회의실', `${shortDate(f.date)} ${f.start}~${f.end}`];
-  if (s.type === 'teams' || s.type === 'mail') {
+  if (['teams', 'mail', 'pr'].includes(s.type)) {
     const at = new Date(s.at);
     const ymd = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+    if (s.type === 'pr') return [`#${f.number} ${PR_ACTS[f.action]?.[0] || ''}`, `${shortDate(ymd)} ${at.toTimeString().slice(0, 5)}`];
     return [`${f.to}님에게${s.type === 'mail' && f.reply ? ' 답장' : ''}`, `${shortDate(ymd)} ${at.toTimeString().slice(0, 5)}`];
   }
   if (f.endDate > f.date) return [f.type, `${shortDate(f.date)} ~ ${shortDate(f.endDate)}`];
@@ -646,7 +704,7 @@ function slipLine(s) {
 
 function recordCard(s) {
   const [name, time] = slipLine(s);
-  const more = s.type === 'room' ? [f => f.title && f.room, f => f.people && `${f.people}명`] : s.type === 'mail' ? [f => f.subject] : s.type === 'teams' ? [] : [f => f.reason];
+  const more = s.type === 'room' ? [f => f.title && f.room, f => f.people && `${f.people}명`] : s.type === 'mail' ? [f => f.subject] : s.type === 'pr' ? [f => f.repo, f => f.title] : s.type === 'teams' ? [] : [f => f.reason];
   const actions = el('div', { className: 'actions' });
   const error = el('p', { className: 'error', role: 'alert' });
   const button = (textContent, onclick, className = 'plain') => el('button', { type: 'button', className, textContent, onclick });
@@ -690,7 +748,8 @@ function recordCard(s) {
       el('h3', { textContent: name }),
       el('p', { textContent: [time, ...more.map((get) => get(s.fields))].filter(Boolean).join(', ') }),
       (s.type === 'teams' || s.type === 'mail') && el('p', { className: 'said', textContent: s.fields.text }),
-      el('p', { className: 'state', textContent: statusOf(s) }), error),
+      s.type === 'pr' && s.fields.note && el('p', { className: 'said', textContent: s.fields.note }),
+      el('p', { className: 'state', textContent: statusOf(s) }), s.note && el('p', { className: 'said', textContent: s.note }), error),
     actions);
 }
 

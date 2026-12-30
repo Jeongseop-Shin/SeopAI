@@ -5,6 +5,7 @@ dist/
 auth*.json
 *.storage.json
 .env*
+!.env.example
 
 *.log
 .DS_Store

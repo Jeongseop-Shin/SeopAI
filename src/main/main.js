@@ -3,21 +3,26 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const {
   app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, clipboard, nativeImage, shell, safeStorage, powerMonitor, powerSaveBlocker, session, net,
-  systemPreferences, utilityProcess,
+  systemPreferences, utilityProcess, dialog,
 } = require('electron');
 
 const paths = require('./paths');
 const when = require('../shared/when');
 const timeoff = require('../shared/timeoff');
 const ollama = require('./ollama');
-const { settings, todos, slips, outside, told, msSeen, inbox, validDate, validTime } = require('./store');
-const { due, prune } = require('./remind');
-const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms, pickServers, kindOf, withoutAsk } = require('./interpret');
+const store = require('./store');
+const { company, ADDRESSES } = require('./company');
+const { due } = require('./remind');
+const { readCommand, readMessage, readTodo, readIncoming, readMeeting, askMeeting, pickRooms, kindOf, withoutAsk } = require('./interpret');
 const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
 const { createGen } = require('./gen');
 const { createPortainer } = require('./portainer');
+const { createGitea } = require('./gitea');
+const { createDesk } = require('./desk');
+const { createDevWatch } = require('./devwatch');
+const { help } = require('./helper');
 const update = require('./update');
 const { createLogin } = require('./ms/login');
 const { createGraph } = require('./ms/graph');
@@ -26,6 +31,8 @@ const { createEngine } = require('./meet/engine');
 const { createEar } = require('./meet/ear');
 const { createMeetings } = require('./meet/meetings');
 const { createAutostart } = require('./autostart');
+
+const { settings, todos, slips, outside, told, msSeen, inbox, chats, meets, validDate, validTime } = store;
 
 app.setPath('userData', paths.home());
 app.commandLine.appendSwitch('lang', 'ko'); // 날짜와 시간 칸을 한국식으로 보여 준다
@@ -107,6 +114,13 @@ function hide() {
 const toggle = () => (win.isVisible() && win.isFocused() ? hide() : show());
 
 app.whenReady().then(async () => {
+  let opened;
+  try { opened = store.start(); } catch (err) {
+    dialog.showErrorBox('SeopAI를 켜지 못했어요', `이 PC의 자료를 열지 못했어요. 자료는 그대로 있어요.\n${paths.dbFile()}\n\n${err.message}`);
+    app.exit(1);
+    return;
+  }
+  slips.recover(); // 지난번에 처리하는 중에 꺼진 신청
   if (process.platform === 'win32') {
     try { signIn(); } catch { /* 알림 이름표를 못 붙여도 앱은 켜져야 한다 */ }
   }
@@ -123,16 +137,22 @@ app.whenReady().then(async () => {
   win.webContents.once('did-finish-load', async () => { await lookForUpdate({ starting: true }); followDaou(); syncWatch(); });
   // 자리로 돌아오면 1분을 기다리지 않고 바로 확인한다
   for (const e of ['unlock-screen', 'resume', 'user-did-become-active']) powerMonitor.on(e, () => watch.wake());
+  tellOpened(opened);
   setInterval(lookForUpdate, 10 * 60 * 1000);
+  const keepCopy = () => { try { store.backup(); } catch (err) { console.error('backup failed:', err.message); } }; // 다음에 다시 뜬다
+  setTimeout(keepCopy, 30 * 1000);
+  setInterval(keepCopy, 60 * 60 * 1000);
   win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); watch.wake(); });
   setInterval(remindSoon, 15 * 1000);
+  setTimeout(watchDev, 60 * 1000); // 켜고 1분 뒤에 본 것을 기준으로 삼는다
+  setInterval(watchDev, 5 * 60 * 1000);
   // 로그인이 풀렸으면 자주 물어봐야 소용없다
   setInterval(() => { if (Date.now() - daou.tried >= (daou.login ? 30 : 5) * 60 * 1000) followDaou(); }, 60 * 1000);
 });
 app.on('second-instance', (_, argv) => { if (!argv.includes('--hidden')) show(); });
 app.on('activate', () => show()); // Mac: Dock 아이콘을 누르면 창을 연다
 app.on('before-quit', () => { quitting = true; });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); ear.close(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); ear.close(); store.stop(); });
 
 // ---------------------------------------------------------------- 새 버전
 
@@ -187,7 +207,8 @@ function notify({ title, body, open }) {
     showing.add(note);
     note.on('click', () => {
       show();
-      if (open) win.webContents.send('open-inbox', open === 'inbox' ? '' : open);
+      if (open?.page) win.webContents.send('open-page', open.page);
+      else if (open) win.webContents.send('open-inbox', open === 'inbox' ? '' : open);
     });
     note.on('close', () => showing.delete(note));
     note.on('show', () => done('shown'));
@@ -195,6 +216,16 @@ function notify({ title, body, open }) {
     note.show();
     setTimeout(() => done('off'), 3000);
   });
+}
+/** 자료를 여는 데 문제가 있었으면 알린다. */
+function tellOpened({ restored, moved }) {
+  if (restored) {
+    notify({
+      title: '자료 파일이 깨져 있었어요',
+      body: `${restored === 'backup' ? '하루에 한 번 떠 두는 사본으로 열었어요. 그 뒤에 적은 것은 빠져 있을 수 있어요.' : '사본도 없어서 새로 시작했어요.'} 깨진 파일은 지우지 않았어요.`,
+    });
+  }
+  if (moved?.problems.length) notify({ title: '옮기지 못한 자료가 있어요', body: `${moved.problems.join(', ')}. 원래 파일은 그대로 있어요.` });
 }
 const fetched = () => (settings.get().practice ? { rooms: [], leaves: [] } : mine.rest(outside.get(settings.get().daouUrl), slips.list()));
 const dueNow = () => due({ todos: todos.list(), slips: slips.list(), rooms: fetched().rooms, lead: settings.get().remind, now: Date.now(), told: told.list() });
@@ -207,7 +238,7 @@ async function remindSoon() {
     list = dueNow();
     if (!list.length) return;
   }
-  told.save([...prune(told.list(), when.today()), ...list.map((i) => i.key)]); // 먼저 적어서 두 번 가지 않게 한다
+  told.add(list); // 먼저 적어서 두 번 가지 않게 한다
   list.forEach(notify);
 }
 
@@ -262,7 +293,7 @@ const daouState = () => ({ slips: slips.list(), outside: fetched(), daou });
 let found = null; // 아직 바꾸지 않은 새 버전
 let lookedAt = 0;
 /** 지금 다시 시작해도 잃을 것이 없는지 */
-const nothingToLose = async () => !pending.size && !following && !live.isBusy() && watch.idle() && !meetings.busy() && BrowserWindow.getAllWindows().length === 1
+const nothingToLose = async () => !slips.busy() && !following && !live.isBusy() && watch.idle() && !meetings.busy() && BrowserWindow.getAllWindows().length === 1
   && win.webContents.executeJavaScript('isIdle()').catch(() => false);
 
 /** 새 버전을 찾아본다. 켜자마자거나 창을 숨겨 둔 동안에는 알아서 바꾸고, 쓰는 중이면 버튼만 보여 준다. */
@@ -350,7 +381,7 @@ const watch = createWatch({
   me: msMe,
   seen: msSeen,
   inbox,
-  analyze: async (src) => readIncoming(src.text, { base: src.date, ask: await asker(), who: src.who }),
+  analyze: async (src) => readIncoming(src.text, { base: src.date, ask: await asker('inbox'), who: src.who }),
   tell: (what) => {
     if (what.problem) return notify({ title: 'Microsoft 로그인이 풀렸어요', body: '설정 > Microsoft 365에서 다시 로그인해 주세요.', open: 'inbox' });
     if (what.many) return notify({ title: `받은 메시지 ${what.many}건을 정리했어요`, body: '받은함에서 확인해 주세요.', open: 'inbox' });
@@ -377,28 +408,28 @@ async function syncWatch() {
   else watch.stop();
 }
 
+/** 어느 Microsoft 계정에서 온 것인지 */
+const msSource = () => { const account = msSeen.get().who; return account ? store.source('ms', { account }) : null; };
+/** 받은함에서 연 신청서로 보냈으면 그 카드에 답장했다고 적는다. */
+function replied(id) {
+  if (!id || !inbox.get(id)) return;
+  win.webContents.send('inbox-changed', { what: 'items', watch: watch.state(), items: inbox.patch(id, { replied: true }) });
+}
+
 /** Teams 1:1 채팅 보내기. 도장을 찍은 뒤에만 부른다. */
-async function sendTeams(id, fields, from) {
+async function sendTeams(id, fields, job) {
   const text = String(fields.text || '').trim();
   if (!text) throw new Error('보낼 내용을 적어 주세요.');
   if (text.length > 4000) throw new Error('한 번에 4000자까지 보낼 수 있어요.');
   const who = (await msPeople()).find((p) => p.chatId === String(fields.chatId || ''));
   if (!who) throw new Error('받는 사람을 다시 골라 주세요.');
-  try {
-    await graph.send(who.chatId, text);
-  } catch (err) {
-    if (!err.unsure) throw err; // 확실히 안 나갔으면 다시 누를 수 있게 둔다
-    pending.delete(id);
-    slips.add({ type: 'teams', fields: { to: who.name, text, chatId: who.chatId }, status: 'unsure' });
-    return { text: `보내다가 연결이 끊겨서 갔는지 모르겠어요. Teams에서 ${who.name}님과의 채팅을 확인해 주세요.` };
-  }
-  pending.delete(id); // 보낸 뒤에는 다시 누를 수 없게 해서 두 번 가는 일을 막는다
-  slips.add({ type: 'teams', fields: { to: who.name, text, chatId: who.chatId }, status: 'posted' });
-  if (from && inbox.get(from)) {
-    inbox.patch(from, { replied: true });
-    win.webContents.send('inbox-changed', { what: 'items', watch: watch.state(), items: inbox.list() });
-  }
-  return { text: `${who.name}님에게 Teams로 보냈어요.` };
+  return carryOut(id, job, { to: who.name, text, chatId: who.chatId }, msSource(), async () => {
+    try { await graph.send(who.chatId, text); } catch (err) {
+      if (!err.unsure) throw err;
+      return { status: 'unsure', text: `보내다가 연결이 끊겨서 갔는지 모르겠어요. Teams에서 ${who.name}님과의 채팅을 확인해 주세요.` };
+    }
+    return { status: 'posted', text: `${who.name}님에게 Teams로 보냈어요.` };
+  });
 }
 
 /** 메일을 보낼 수 있는 사람: Teams 1:1 상대, 메일을 보내온 사람, 전에 메일을 보낸 사람. 주소가 있는 사람만. */
@@ -409,7 +440,7 @@ async function msContacts() {
     if (key && !seen.has(key)) seen.set(key, { name: name || key, email: key });
   };
   for (const p of await msPeople().catch(() => [])) add(p.name, p.email);
-  for (const i of inbox.list()) if (i.kind === 'mail') add(i.who, i.address);
+  for (const i of inbox.all()) if (i.kind === 'mail') add(i.who, i.address);
   for (const s of slips.list()) if (s.type === 'mail' && !s.fields.reply) add(s.fields.to, s.fields.address);
   return [...seen.values()];
 }
@@ -422,7 +453,7 @@ async function sendMail(id, fields, job) {
   if (text.length > 20000) throw new Error('너무 길어요. 2만 자까지 보낼 수 있어요.');
   let record;
   let send;
-  if (job.reply) {
+  if (job.target.reply) {
     const item = inbox.get(job.inbox);
     if (!item?.mailId) throw new Error('답장할 메일을 찾지 못했어요.');
     record = { to: item.who, address: item.address || '', subject: `RE: ${item.title}`, text, reply: true };
@@ -437,21 +468,13 @@ async function sendMail(id, fields, job) {
     record = { to: known?.name || address, address, subject, text, reply: false };
     send = () => graph.sendMail({ to: address, subject, text });
   }
-  try {
-    await send();
-  } catch (err) {
-    if (!err.unsure) throw err; // 확실히 안 나갔으면 다시 누를 수 있게 둔다
-    pending.delete(id);
-    slips.add({ type: 'mail', fields: record, status: 'unsure' });
-    return { text: '보내다가 연결이 끊겨서 갔는지 모르겠어요. Outlook 보낸 편지함에서 확인해 주세요.' };
-  }
-  pending.delete(id); // 보낸 뒤에는 다시 누를 수 없게 해서 두 번 가는 일을 막는다
-  slips.add({ type: 'mail', fields: record, status: 'posted' });
-  if (job.inbox && inbox.get(job.inbox)) {
-    inbox.patch(job.inbox, { replied: true });
-    win.webContents.send('inbox-changed', { what: 'items', watch: watch.state(), items: inbox.list() });
-  }
-  return { text: `${record.to}님에게 메일을 ${record.reply ? '답장으로 ' : ''}보냈어요.` };
+  return carryOut(id, job, record, msSource(), async () => {
+    try { await send(); } catch (err) {
+      if (!err.unsure) throw err;
+      return { status: 'unsure', text: '보내다가 연결이 끊겨서 갔는지 모르겠어요. Outlook 보낸 편지함에서 확인해 주세요.' };
+    }
+    return { status: 'posted', text: `${record.to}님에게 메일을 ${record.reply ? '답장으로 ' : ''}보냈어요.` };
+  });
 }
 
 // ---------------------------------------------------------------- 요청 처리
@@ -476,37 +499,121 @@ async function modelState() {
   return { running: Boolean(found), list, current: list.includes(saved) ? saved : list[0] || '', server };
 }
 
-/** 앱 전체가 쓰는 모델. LLM 서버가 있으면 서버에 먼저 묻고, 답하지 않으면 이 PC 모델에 묻는다. */
-async function brain() {
+/** 모델에 물은 양을 적어 둔다. 무엇을 물었는지는 적지 않는다. */
+const counted = (task, place, model, ask) => async (job) => {
+  const began = Date.now();
+  let used = {};
+  const note = (ok) => { try { store.runs.add({ task, place, model, read: used.read, wrote: used.wrote, ms: Date.now() - began, ok }); } catch { /* 못 적어도 답은 준다 */ } };
+  try {
+    const out = await ask({ ...job, model, onTiming: (t) => { used = t; job.onTiming?.(t); } });
+    note(true);
+    return out;
+  } catch (err) {
+    note(false);
+    throw err;
+  }
+};
+/** 앱 전체가 쓰는 모델. LLM 서버가 있으면 서버에 먼저 묻고, 답하지 않으면 이 PC 모델에 묻는다. @param task 무슨 일에 쓰는지 */
+async function brain(task) {
   const { current, server } = await modelState();
   const far = ollama.connect(settings.get().llmUrl, { server: true });
   return ollama.serverFirst(
-    server ? { model: server, ask: (job) => far.askJson({ ...job, model: server }) } : null,
-    current ? { model: current, ask: (job) => ollama.askJson({ ...job, model: current }) } : null,
+    server ? { model: server, ask: counted(task, 'server', server, far.askJson) } : null,
+    current ? { model: current, ask: counted(task, 'pc', current, ollama.askJson) } : null,
   );
 }
 
-const asker = async () => (await brain())?.ask || null;
+const asker = async (task) => (await brain(task))?.ask || null;
 
 // ---------------------------------------------------------------- 서버 상태 (포테이너, 보기만)
 
 const portainer = createPortainer({ file: paths.portainerFile(), lock });
 const serverLook = async () => ({ servers: await portainer.look(settings.get().portainerUrl), at: Date.now() });
 
-/** 서버 상태를 읽고, 특정한 것을 물었으면 모델이 어느 컨테이너인지 고른다. */
-async function serverAnswer(text, model) {
-  const { portainerUrl } = settings.get();
-  if (!(await portainer.ready(portainerUrl))) {
-    return { kind: 'text', text: '서버 상태를 보려면 설정 > 서버 상태에서 포테이너를 먼저 연결해 주세요.', openSettings: true };
-  }
-  const now = await serverLook();
-  const items = now.servers.flatMap((s) => s.items.map((i) => ({ ...i, server: s.name })));
-  const picked = await pickServers(text, items, { ask: model });
-  return { kind: 'server', ...now, asked: picked && picked.map((i) => ({ server: i.server, name: i.name })) };
+// ---------------------------------------------------------------- 깃 서버 (PR 머지와 리뷰는 도장을 찍었을 때만)
+
+const gitea = createGitea({ file: paths.giteaFile(), lock });
+const gitLook = async () => ({ repos: await gitea.look(settings.get().gitUrl), at: Date.now() });
+
+// ---------------------------------------------------------------- 묻는 말에 스스로 찾아보고 답하기
+
+const gitUrl = () => settings.get().gitUrl;
+const boxUrl = () => settings.get().portainerUrl;
+const git = {
+  ready: () => gitea.ready(gitUrl()),
+  names: () => gitea.names(gitUrl()),
+  look: () => gitea.look(gitUrl(), 15), // 뒤에서 자주 보는 것이라 최근 것만 자세히
+  commits: (o) => gitea.commits(gitUrl(), o),
+  pulls: (id) => gitea.pulls(gitUrl(), id),
+  pull: (id, number) => gitea.pull(gitUrl(), id, number),
+  change: (id, what) => gitea.change(gitUrl(), id, what),
+  file: (id, where) => gitea.file(gitUrl(), id, where),
+};
+const servers = {
+  ready: () => portainer.ready(boxUrl()),
+  look: () => portainer.look(boxUrl()),
+  why: (server, id) => portainer.why(boxUrl(), server, id),
+  usage: (server, id) => portainer.usage(boxUrl(), server, id),
+  logs: (server, id, lines) => portainer.logs(boxUrl(), server, id, lines),
+};
+/** 앞으로의 예약과 휴가를 한 줄씩 */
+function scheduleLines() {
+  const { rooms, leaves } = fetched();
+  const own = slips.list().filter((s) => ['booked', 'sent', 'approved', 'unsure', 'handed', 'done'].includes(s.status));
+  const room = (f) => ({ date: f.date, line: `${f.date} ${f.start || '종일'}${f.end ? `~${f.end}` : ''} | 회의실 ${f.room || ''} | ${f.title || '제목 없음'}` });
+  const leave = (f) => ({ date: f.endDate || f.date, line: `${f.date}${f.endDate && f.endDate !== f.date ? `~${f.endDate}` : ''} ${f.start ? `${f.start}~${f.end}` : ''} | 휴가 ${f.kind || ''} | ${{ approved: '승인됨', sent: '결재 중' }[f.status] || '확인 필요'}` });
+  const all = [
+    ...rooms.map(room), ...leaves.map(leave),
+    ...own.filter((s) => s.type === 'room').map((s) => room(s.fields)), ...own.filter((s) => s.type === 'leave').map((s) => leave({ ...s.fields, status: s.status })),
+  ];
+  const from = when.addDays(when.today(), -14);
+  return all.filter((x) => x.date >= from).sort((a, b) => a.line.localeCompare(b.line)).map((x) => x.line).slice(0, 100);
+}
+const PR_FIELDS = ['repo', 'number', 'title', 'who', 'from', 'into', 'files', 'add', 'del', 'mergeable', 'draft'];
+/** PR 신청서. 어느 PR의 어느 커밋까지 봤는지는 앱이 기억하고, 화면이 보낸 값은 쓰지 않는다. */
+const openPull = (p, action, note = '') => openSlip('pr', { ...Object.fromEntries(PR_FIELDS.map((k) => [k, p[k]])), action, note }, p.mergeable || action !== 'merge' ? [] : ['충돌이 있거나 아직 머지할 수 없는 PR이에요.'], '', { pull: { repo: p.repo, number: p.number, title: p.title, sha: p.sha } });
+const PR_DONE = { merge: '머지했어요', approve: '승인했어요', comment: '댓글을 남겼어요', reject: '변경을 요청했어요' };
+async function actPull(id, fields, job) {
+  const { repo, number, title, sha } = job.target.pull;
+  const action = String(fields.action || '');
+  const note = String(fields.note || '').trim().slice(0, 4000);
+  if (!Object.hasOwn(PR_DONE, action)) throw new Error('무엇을 할지 골라 주세요.');
+  if (['comment', 'reject'].includes(action) && !note) throw new Error('남길 말을 적어 주세요.');
+  const record = { repo, number, title, action, note: action === 'merge' ? '' : note };
+  return carryOut(id, job, record, store.source('gitea', { url: gitUrl() }), async () => {
+    try { await gitea.act(gitUrl(), { id: repo, number, action, note: record.note, sha }); } catch (err) {
+      if (!err.unsure) throw err;
+      return { status: 'unsure', text: err.message };
+    }
+    return { status: 'posted', text: `${repo} #${number} PR${action === 'merge' ? '을' : '에'} ${action === 'approve' ? '승인을 남겼어요' : PR_DONE[action]}.` };
+  });
 }
 
-/** 도장을 기다리는 신청. 여기 없는 신청은 승인할 수 없다. */
-const pending = new Map();
+const desk = createDesk({
+  git, servers, openPull,
+  mine: { todos: () => todos.list(), inbox: () => inbox.all(), schedule: scheduleLines, meetings: () => meetings.list(), meeting: (id) => meetings.get(String(id || '')), chats: () => chats.pairs() },
+});
+/** 모델이 스스로 찾아보고 답한다. */
+async function lookUp(text, model, more = {}) {
+  // 앞선 대화. "그건 누가 고쳤어?"처럼 이어 묻는 말을 알아듣게 한다
+  const here = chats.current();
+  const past = here ? chats.pairs({ where: here, since: Date.now() - 30 * 60 * 1000, most: 3 }).reverse() : [];
+  const out = await help(text, { ask: model, ...await desk(text), past, onStep: (label) => win.webContents.send('ask-step', label) });
+  if (out.slip) return { kind: 'slip', slip: out.slip };
+  return { kind: 'answer', text: out.answer, seen: out.seen, links: out.links, ...more };
+}
+
+const devWatch = createDevWatch({ git, servers, pulls: git.pulls, tell: ({ title, body, page }) => notify({ title, body, open: { page } }) });
+const watchDev = () => (settings.get().devWatch ? devWatch.run().catch(() => {}) : devWatch.reset());
+
+/** 전체 상태만 묻는 짧은 말. 모델에 묻지 않고 바로 카드로 보여 준다. */
+const JUST_LOOK = /^(?:지금|현재)?\s*(?:전체\s*)?(서버|컨테이너|도커|포테이너|깃|저장소|레포)(?:들)?\s*(?:상태)?(?:는|은|가|를)?\s*(?:좀\s*)?(?:어때|괜찮아|보여\s?줘|봐\s?줘|확인(?:해\s?(?:줘|주세요))?|어떤지\s?봐줘)?[요?.!~\s]*$/;
+/** 서버와 깃의 지금 상태 카드 */
+async function statusCard(intent) {
+  const [one, name, place] = intent === 'server' ? [servers, '서버', '서버 상태'] : [git, '깃', '깃'];
+  if (!(await one.ready())) return { kind: 'text', text: `${name} 상태를 보려면 설정 > ${place}에서 먼저 연결해 주세요.`, openSettings: true };
+  return intent === 'server' ? { kind: 'server', ...await serverLook() } : { kind: 'git', ...await gitLook() };
+}
 
 const UNSUPPORTED = {
   change: '말로 취소하거나 바꾸는 건 아직 못 해요. SeopAI로 잡은 회의실은 신청함에서 취소할 수 있고, 나머지는 다우오피스에서 바꿔 주세요.',
@@ -514,7 +621,9 @@ const UNSUPPORTED = {
   mail: '메일을 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
   teams: 'Teams나 메일로 보내려면 설정 > Microsoft 365에서 먼저 로그인해 주세요.',
   control: '서버는 보기만 할 수 있어요. 켜고 끄는 건 포테이너에서 해 주세요.',
-  other: '회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기, 서버 상태 보기를 할 수 있어요. 받은 메시지는 그대로 붙여넣으면 할 일을 뽑아요.',
+  gitControl: '커밋, 푸시, 브랜치 만들기는 쓰시던 도구에서 해 주세요. 저는 PR 머지와 리뷰를 할 수 있어요.',
+  gitLocal: '아직 올리지 않은 것은 내 PC에만 있어서 깃 서버로는 알 수 없어요. 서버에 올라온 커밋과 PR은 물어보시면 보여 드려요.',
+  other: '찾아보고 답하려면 모델이 켜져 있어야 해요. 지금은 회의실 예약, 휴가 신청, 할 일 추가, Teams 1:1 채팅 보내기, 서버와 깃 상태 보기를 할 수 있어요. 받은 메시지는 그대로 붙여넣으면 할 일을 뽑아요.',
 };
 
 /**
@@ -523,7 +632,7 @@ const UNSUPPORTED = {
  */
 async function ask(text, sure) {
   const base = when.today();
-  const model = await asker();
+  const model = await asker('chat');
   if (!sure && await kindOf(text, { ask: model }) === 'received') {
     return { kind: 'digest', ...await readMessage(withoutAsk(text), { base, ask: model }) };
   }
@@ -531,31 +640,65 @@ async function ask(text, sure) {
   if (read.intent === 'todo') {
     return { kind: 'todo', todo: read.todo, todos: todos.add([read.todo]) };
   }
-  if (read.intent === 'inbox') return { kind: 'inbox' };
-  if (read.intent === 'server') {
-    return read.unsupported
-      ? { kind: 'text', text: UNSUPPORTED.control, openServer: Boolean(settings.get().portainerUrl) }
-      : serverAnswer(text.slice(0, 200), model);
+  /** 모델이 찾아보고 답한다. 모델이 없거나 답하지 못하면 other가 대신한다. */
+  const orElse = async (other, more) => {
+    if (!model) return other();
+    try { return await lookUp(text.slice(0, 2000), model, more); } catch (err) {
+      const out = await other();
+      return out.kind === 'text' ? { ...out, text: `찾아보다가 멈췄어요. ${err.message}` } : out;
+    }
+  };
+  if (read.intent === 'inbox') {
+    return inbox.list().length && /찾아|누가|뭐라|언제|어떤|무슨|요약|급한|중요/.test(text) ? orElse(() => ({ kind: 'inbox' })) : { kind: 'inbox' };
+  }
+  if (read.intent === 'git' && read.unsupported) return { kind: 'text', text: read.unsupported === 'local' ? UNSUPPORTED.gitLocal : UNSUPPORTED.gitControl, clear: true };
+  if (read.intent === 'server' && read.unsupported) return { kind: 'text', text: UNSUPPORTED.control, openServer: Boolean(settings.get().portainerUrl) };
+  if (read.intent === 'git' || read.intent === 'server') {
+    const one = read.intent === 'git' ? git : servers;
+    return JUST_LOOK.test(text) || !(await one.ready()) ? statusCard(read.intent) : orElse(() => statusCard(read.intent));
   }
   if (read.intent === 'teams' || read.intent === 'mailsend') {
     if (!(await msState()).account) return { kind: 'text', text: UNSUPPORTED.teams, openSettings: true };
     if (read.intent === 'mailsend') return { kind: 'slip', slip: openSlip('mail', { ...read.fields, reply: false }, read.notes) };
     return { kind: 'slip', slip: openSlip('teams', read.fields, read.notes) };
   }
-  if (read.unsupported === 'connect' || read.intent === 'other') {
-    return { kind: 'text', text: UNSUPPORTED[read.intent] };
+  if (read.unsupported === 'connect') {
+    const none = () => ({ kind: 'text', text: UNSUPPORTED[read.intent], openSettings: true });
+    return inbox.list().length ? orElse(none) : none();
   }
+  if (read.intent === 'other') return orElse(() => ({ kind: 'text', text: UNSUPPORTED.other }));
+  if (read.unsupported === 'ask') return orElse(() => ({ kind: 'text', text: UNSUPPORTED.ask, openDaou: true }), { openDaou: true });
   if (read.unsupported) return { kind: 'text', text: UNSUPPORTED[read.unsupported], openDaou: true };
 
   return { kind: 'slip', slip: openSlip(read.intent, read.fields, read.notes) };
 }
 
+/** 신청서를 연다. 도장을 찍기 전에도 저장돼 있어서 앱을 껐다 켜도 남는다. @param from 받은함에서 연 것이면 그 카드 */
 function openSlip(type, fields, notes = [], from = '', more = {}) {
-  const id = randomUUID();
-  pending.set(id, { type, inbox: from, ...more }); // 받은함에서 연 신청서면 어느 카드인지 기억한다
+  return cardOf(slips.any(slips.draft({ type, fields, inbox: from, target: { ...more, notes } })));
+}
+/** 화면에 줄 신청서. 연습인지는 지금 설정을 따른다. */
+function cardOf(slip) {
+  if (slip?.status !== 'draft') return slip;
   const { practice: fake, leaveSubmit } = settings.get();
   // 연습 모드는 다우오피스만 흉내 낸다. Teams는 언제나 실제로 보낸다.
-  return { id, type, fields, notes, practice: !['teams', 'mail'].includes(type) && fake, auto: leaveSubmit === 'auto' };
+  return { ...slip, practice: !['teams', 'mail', 'pr'].includes(slip.type) && fake, auto: leaveSubmit === 'auto' };
+}
+/** 신청서마다 화면에서 고칠 수 있는 칸. 어느 PR인지, 누구에게 하는 답장인지는 화면이 바꿀 수 없다. */
+const EDITABLE = {
+  room: ['date', 'start', 'end', 'people', 'title', 'visit', 'said', 'room'],
+  leave: ['kind', 'span', 'date', 'endDate', 'start', 'end', 'reason'],
+  teams: ['chatId', 'text'], mail: ['to', 'subject', 'text'], pr: ['action', 'note'],
+};
+/** 쓰는 중인 신청서를 저장한다. @returns 신청서. 이미 도장을 찍었거나 버렸으면 null */
+function keepSlip(id, fields) {
+  const job = slips.draftOf(id);
+  if (!job) return null;
+  const now = { ...fields, ...(job.type === 'room' && { room: fields.roomId }) };
+  const keys = EDITABLE[job.type].filter((k) => ['string', 'number'].includes(typeof now[k]) && !(job.target.reply && k !== 'text'));
+  job.fields = { ...job.fields, ...Object.fromEntries(keys.map((k) => [k, typeof now[k] === 'string' ? now[k].slice(0, 20000) : now[k]])) };
+  slips.write(id, job.fields);
+  return job;
 }
 
 /** 버튼으로 바로 여는 빈 신청서. 회의실은 다음 정각부터 한 시간으로 채워 둔다. */
@@ -643,7 +786,7 @@ let choice = { key: '', rooms: null };
 async function chooseRooms(items, said) {
   if (!said) return [];
   const key = JSON.stringify([said, items.map((i) => i.name)]);
-  if (choice.key !== key) choice = { key, rooms: asker().then((ask) => pickRooms(said, items, { ask })) };
+  if (choice.key !== key) choice = { key, rooms: asker('room').then((ask) => pickRooms(said, items, { ask })) };
   const mine = choice;
   const rooms = await mine.rooms;
   if (!rooms && choice === mine) choice = { key: '', rooms: null }; // 답을 못 받았으면 다음에 다시 묻는다
@@ -721,46 +864,66 @@ async function cancelBooking(id) {
   return slips.patch(id, { status: 'cancelled' });
 }
 
+/**
+ * 도장을 찍은 일을 실제로 한다. 하기 전에 먼저 적어서, 두 번 하거나 하는 중에 꺼진 것을 모르고 지나가지 않게 한다.
+ * @param record 신청함에 남길 내용
+ * @param from 어디에 하는 일인지(connections). 연습이면 null
+ * @param run 실제로 하는 일. 오류를 던지면 확실히 안 된 것으로 보고, 쓰던 신청서로 돌려놓아 다시 찍을 수 있게 한다.
+ *            됐으면 { status, text, fields, docId, reservationId, after }를 준다. fields는 기록에 더할 것이고,
+ *            after는 적고 나서 할 뒷일이다. 뒷일이 안 됐다고 두 번 하게 되면 안 되므로 run 안에서 하지 않는다
+ */
+async function carryOut(id, job, record, from, run) {
+  if (!slips.stamp(id, record, from)) throw new Error('이미 처리한 신청이에요.');
+  let done;
+  try { done = await run(); } catch (err) {
+    slips.unstamp(id, job.fields);
+    throw err;
+  }
+  const { text, fields, after, ...rest } = done;
+  slips.patch(id, { ...rest, fields: { ...record, ...fields } });
+  try {
+    if (rest.status === 'posted') replied(job.inbox);
+    after?.();
+  } catch (err) { console.error('after stamp:', err.message); }
+  return { text };
+}
+
 async function approve(id, fields) {
-  const job = pending.get(id);
+  const job = keepSlip(id, fields);
   if (!job) throw new Error('이미 처리한 신청이에요.');
   const cfg = settings.get();
 
-  if (job.type === 'teams') return sendTeams(id, fields, job.inbox);
+  if (job.type === 'teams') return sendTeams(id, fields, job);
   if (job.type === 'mail') return sendMail(id, fields, job);
+  if (job.type === 'pr') return actPull(id, fields, job);
+  const from = cfg.practice ? null : store.source('daou', { url: cfg.daouUrl });
   if (job.type === 'room') {
     const f = checkRoom(fields);
     const line = `${when.formatDate(f.date)} ${f.start}~${f.end}`;
-    if (cfg.practice) {
-      const { room } = practice.book(f);
-      pending.delete(id);
-      slips.add({ type: 'room', fields: { ...f, room }, status: 'practice' });
-      return { text: `연습으로 ${room}를 ${line}에 잡았어요. 실제 예약은 아니에요.` };
-    }
-    const done = await live.book(cfg.daouUrl, f).catch(askLogin);
-    pending.delete(id); // 확인을 누른 뒤에는 다시 누를 수 없게 해서 두 번 예약되는 일을 막는다
-    slips.add({ type: 'room', fields: { ...f, room: done.room }, status: done.unsure ? 'unsure' : 'booked', reservationId: done.id || '' });
-    if (done.unsure) {
-      live.show(cfg.daouUrl, done.path);
-      return { text: `예약을 눌렀지만 잡혔는지 확인하지 못했어요. 열린 다우오피스 창에서 확인해 주세요.\n${line}, ${done.room}` };
-    }
-    if (done.clash) {
-      return { text: `예약은 들어갔는데 거의 동시에 다른 예약이 들어와서 겹쳤어요. (${done.clash})\n${line}, ${done.room}\n상대와 정하거나, 신청함에서 취소하고 다른 방을 잡으세요.` };
-    }
-    return { text: `예약했어요. 다우오피스 목록에서도 확인했어요.\n${line}, ${done.room}` };
+    return carryOut(id, job, f, from, async () => {
+      if (cfg.practice) {
+        const { room } = practice.book(f);
+        return { status: 'practice', fields: { room }, text: `연습으로 ${room}를 ${line}에 잡았어요. 실제 예약은 아니에요.` };
+      }
+      const done = await live.book(cfg.daouUrl, f).catch(askLogin);
+      const got = { status: done.unsure ? 'unsure' : 'booked', fields: { room: done.room }, reservationId: done.id || '' };
+      if (done.unsure) {
+        return { ...got, after: () => live.show(cfg.daouUrl, done.path), text: `예약을 눌렀지만 잡혔는지 확인하지 못했어요. 열린 다우오피스 창에서 확인해 주세요.\n${line}, ${done.room}` };
+      }
+      if (done.clash) {
+        return { ...got, text: `예약은 들어갔는데 거의 동시에 다른 예약이 들어와서 겹쳤어요. (${done.clash})\n${line}, ${done.room}\n상대와 정하거나, 신청함에서 취소하고 다른 방을 잡으세요.` };
+      }
+      return { ...got, text: `예약했어요. 다우오피스 목록에서도 확인했어요.\n${line}, ${done.room}` };
+    });
   }
 
   const f = checkLeave(fields, cfg);
-  if (cfg.practice) {
-    pending.delete(id);
-    slips.add({ type: 'leave', fields: f, status: 'practice' });
-    return { text: `연습으로 ${spanText(f)} ${f.type} 신청서를 썼어요. 실제로 올라가지 않았어요.` };
-  }
-  if (f.date < when.today()) throw new Error('이미 지난 날짜예요.');
-  const { status, docId, text } = await sendLeave({ ...f, lineKey: String(fields.lineKey || '') }, cfg);
-  pending.delete(id); // 결재 문서가 만들어진 뒤에는 다시 누를 수 없게 해서 두 번 올라가는 일을 막는다
-  slips.add({ type: 'leave', fields: f, status, docId: docId || '' });
-  return { text };
+  if (!cfg.practice && f.date < when.today()) throw new Error('이미 지난 날짜예요.');
+  return carryOut(id, job, f, from, async () => {
+    if (cfg.practice) return { status: 'practice', text: `연습으로 ${spanText(f)} ${f.type} 신청서를 썼어요. 실제로 올라가지 않았어요.` };
+    const { docId = '', ...done } = await sendLeave({ ...f, lineKey: String(fields.lineKey || '') }, cfg);
+    return { ...done, docId: docId || '' };
+  });
 }
 
 // ------------------------------------------------------------------ 회의록
@@ -795,14 +958,14 @@ function trayMenu() {
   tray.setToolTip(cur ? `SeopAI: 회의록 ${cur.paused ? '일시정지' : '받아 적는 중'}` : 'SeopAI');
 }
 const meetings = createMeetings({
-  dir: paths.meetingsDir(),
+  box: meets,
   hear: (model) => ear.open(model),
   summarize: async (lines, { before, all, base }) => {
-    const model = await brain();
+    const model = await brain('meeting');
     const notes = await readMeeting(lines, { base, before, all, ask: model?.ask });
     return notes.engine === 'model' ? { ...notes, by: model.by() } : notes;
   },
-  answer: async (question, lines) => askMeeting(question, lines, { ask: await asker() }),
+  answer: async (question, lines) => askMeeting(question, lines, { ask: await asker('meeting-ask') }),
   send: tellMeet,
   newId: () => randomUUID(),
   today: () => when.today(),
@@ -824,15 +987,22 @@ ipcMain.on('meet-audio', (event, chunk) => {
 });
 
 // 화면에서 부를 수 있는 일은 아래가 전부다.
+const talk = () => chats.read().map((m) => ({ ...m, slip: cardOf(m.slip) }));
+/** 화면에 줄 설정. own은 이 PC에 따로 적은 주소, company는 .env의 회사 주소 */
+function settingsNow() {
+  const own = settings.own();
+  return { ...settings.get(), own: Object.fromEntries(Object.keys(ADDRESSES).map((k) => [k, own[k]])), company: company().values, problems: company().problems };
+}
 const api = {
   state: async () => ({
-    today: when.today(), settings: settings.get(), todos: todos.list(), model: await modelState(),
+    today: when.today(), settings: settingsNow(), todos: todos.list(), model: await modelState(),
     ms: { ...await msState(), watch: watch.state() }, inbox: inbox.list(), ...daouState(),
     server: { ready: await portainer.ready(settings.get().portainerUrl) },
+    git: { ready: await gitea.ready(settings.get().gitUrl) },
   }),
   ask: (text, sure) => ask(String(text).slice(0, 20000), sure === true),
   digest: async (text, received) => readMessage(withoutAsk(String(text).slice(0, 20000)), {
-    base: validDate(received) || when.today(), ask: await asker(),
+    base: validDate(received) || when.today(), ask: await asker('digest'),
   }),
   rooms: (fields) => roomsFor(fields || {}),
   leave: (fields, fresh) => leaveFor(fields || {}, fresh),
@@ -840,7 +1010,7 @@ const api = {
   follow: () => { if (Date.now() - daou.tried > 10 * 1000) followDaou(); },
   /** 신청서의 결재 문서를 연다. */
   openSlip: (id) => {
-    const slip = slips.list().find((s) => s.id === String(id));
+    const slip = slips.any(String(id));
     if (!slip?.docId) throw new Error('열 문서가 없어요.');
     live.show(settings.get().daouUrl, live.DOC(slip.docId));
   },
@@ -848,7 +1018,18 @@ const api = {
   cancelBooking: (id) => cancelBooking(String(id)),
   approve: (id, fields) => approve(String(id), fields || {}),
   blankSlip: (type) => blankSlip(type),
-  cancel: (id) => pending.delete(String(id)),
+  cancel: (id) => slips.drop(String(id)),
+  /** 쓰는 중인 신청서와 입력칸의 글을 저장해 둔다. */
+  keepSlip: (id, fields) => { keepSlip(String(id), fields || {}); },
+  keepInput: (text) => { store.state.set('input', String(text || '').slice(0, 20000)); },
+  /** 비서와 나눈 대화 */
+  chatLoad: () => ({ talk: talk(), input: store.state.get('input') || '' }),
+  chatAdd: (said) => { chats.add(said || {}); },
+  chatEdit: (id, patch) => { chats.edit(String(id), patch || {}); },
+  chatNew: () => { chats.fresh(); },
+  chatList: () => ({ list: chats.list(), current: chats.current() }),
+  chatOpen: (id) => { chats.open(String(id)); return talk(); },
+  chatRemove: (id) => { chats.remove(String(id)); return { list: chats.list(), current: chats.current() }; },
   addTodos: (items) => todos.add(Array.isArray(items) ? items : []),
   setDone: (id, done) => todos.setDone(id, done),
   /** 달력에서 날짜를 고르고 적으면 글에 날짜가 없을 때 그 날로 넣는다. */
@@ -874,7 +1055,7 @@ const api = {
     if (next.practice !== was.practice || next.daouUrl !== was.daouUrl) followDaou();
     if (next.msTenant !== was.msTenant || next.msClient !== was.msClient) people = { at: 0, list: [] };
     if (next.msTenant !== was.msTenant || next.msClient !== was.msClient || next.msWatch !== was.msWatch) syncWatch();
-    return next;
+    return settingsNow();
   },
   testReminder: () => notify({ title: '10분 뒤: 알림 시험', body: '이렇게 알려 드려요. 누르면 SeopAI가 열려요.' }),
   /** 지금 버전. 방금 새 버전으로 바꿔서 켜졌으면 바뀐 점도 준다. */
@@ -893,7 +1074,7 @@ const api = {
   openGen: () => gen.open(settings.get().genUrl),
   browseGen: () => gen.browse(settings.get().genUrl),
   /** 포테이너 주소와 토큰을 확인하고 저장한다. 토큰은 화면으로 돌려주지 않는다. */
-  serverConnect: async (url, token) => portainer.connect(settings.save({ portainerUrl: url }).portainerUrl, token),
+  serverConnect: async (url, token) => { devWatch.reset(); return portainer.connect(settings.save({ portainerUrl: url }).portainerUrl, token); },
   serverForget: () => { portainer.forget(); },
   serverLook: () => serverLook(),
   serverUsage: (server, id) => portainer.usage(settings.get().portainerUrl, Number(server), String(id)),
@@ -902,6 +1083,13 @@ const api = {
     if (!portainerUrl) throw new Error('설정 > 서버 상태에 포테이너 주소를 먼저 적어 주세요.');
     shell.openExternal(portainerUrl);
   },
+  gitConnect: async (url, token) => { devWatch.reset(); return gitea.connect(settings.save({ gitUrl: url }).gitUrl, token); },
+  gitForget: () => { gitea.forget(); },
+  gitLook: () => gitLook(),
+  gitDetail: (id) => gitea.detail(settings.get().gitUrl, String(id)),
+  /** 깃 화면에서 고른 PR의 신청서를 연다. */
+  gitPull: async (id, number, action) => openPull(await git.pull(String(id), Number(number)), String(action || 'approve')),
+  gitOpen: (id, pull) => { shell.openExternal(gitea.page(settings.get().gitUrl, id ? String(id) : '', Number(pull))); },
   msLogin: () => msSignIn(),
   msCancel: () => { msLogin.cancel(); },
   msLogout: async () => {
@@ -925,9 +1113,9 @@ const api = {
     const item = inbox.get(String(id));
     if (!item) throw new Error('없는 메시지예요.');
     const chosen = (Array.isArray(picks) ? picks : []).map(Number).filter((n) => item.todos[n]).map((n) => item.todos[n]);
-    const list = todos.add(chosen.map((t) => ({ ...t, task: `${t.task} (${item.who})`.slice(0, 200) })));
-    inbox.patch(item.id, { added: [...new Set([...(item.added || []), ...chosen.map((t) => t.task)])] });
-    return { todos: list, inbox: inbox.list() };
+    const ids = todos.put(chosen.map((t) => ({ ...t, task: `${t.task} (${item.who})`.slice(0, 200) })));
+    inbox.added(item.id, chosen.map((t, i) => [t.task, ids[i]]));
+    return { todos: todos.list(), inbox: inbox.list() };
   },
   /** 카드에서 답장이나 회의실 신청서를 연다. 도장은 신청서에서 찍는다. */
   inboxSlip: (id, what) => {
@@ -996,9 +1184,9 @@ const api = {
     const m = meetings.get(String(id));
     if (!m?.notes) throw new Error('정리된 할 일이 없어요.');
     const chosen = (Array.isArray(picks) ? picks : []).map(Number).filter((n) => m.notes.todos[n]).map((n) => m.notes.todos[n]);
-    const list = todos.add(chosen.map((t) => ({ ...t, task: (t.who ? `${t.task} (${t.who})` : t.task).slice(0, 200) })));
-    meetings.marked(m.id, chosen.map((t) => t.task));
-    return { todos: list, meeting: meetings.get(m.id) };
+    const ids = todos.put(chosen.map((t) => ({ ...t, task: (t.who ? `${t.task} (${t.who})` : t.task).slice(0, 200) })));
+    const meeting = meetings.marked(m.id, chosen.map((t, i) => [t.task, ids[i]]));
+    return { todos: todos.list(), meeting };
   },
   logoutDaou: async () => {
     await following;

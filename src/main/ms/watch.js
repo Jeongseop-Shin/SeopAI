@@ -25,7 +25,7 @@ const later = (a, b) => (Date.parse(a) >= Date.parse(b) ? a : b);
  * @param graph createGraph()
  * @param me () => 로그인한 나 { id, mail }
  * @param seen { get(), save(state) } 어디까지 읽었는지
- * @param inbox { list(), put(item) } 받은함
+ * @param inbox { list(), put(item) } 받은함. put에 준 messages(새 원문)는 이미 있는 것이면 건너뛴다
  * @param analyze (source) => { summary, todos, meeting, reply, engine }
  * @param tell (item | { many } | { problem }) 알림
  * @param changed (what) 화면에 알린다. what: 'items' | 'state'
@@ -88,13 +88,16 @@ function createWatch({ graph, me, seen, inbox, analyze, tell, changed, busy, new
     // 읽음으로 적기 전에 받은함에 먼저 넣어 둔다. 정리하다 앱이 꺼져도 다음에 켜면 이어서 정리한다.
     sources.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const quiet = sources.length >= 3;
-    for (const source of sources) queue.push({ ...place(source), quiet });
+    for (const source of sources) {
+      const job = place(source);
+      if (job) queue.push({ ...job, quiet });
+    }
     if (sources.length) changed('items');
     seen.save(s);
     pump();
   }
 
-  /** 받은함에 "읽는 중" 카드를 놓는다. 같은 사람이 이어 보낸 글이면 아직 처리 안 한 카드에 합친다. */
+  /** 받은함에 "읽는 중" 카드를 놓는다. 같은 사람이 이어 보낸 글이면 아직 처리 안 한 카드에 합친다. 이미 받은 글뿐이면 null */
   function place(source) {
     let src = source;
     let id = newId();
@@ -119,6 +122,7 @@ function createWatch({ graph, me, seen, inbox, analyze, tell, changed, busy, new
       at: src.at,
       date: src.date,
       text: src.text,
+      messages: source.messages,
       count: src.count,
       summary: open?.summary || first.slice(0, 60),
       todos: open?.todos || [],
@@ -128,7 +132,8 @@ function createWatch({ graph, me, seen, inbox, analyze, tell, changed, busy, new
       status: 'new',
       replied: false,
     });
-    return { id, src };
+    const kept = inbox.list().find((i) => i.id === id);
+    return kept ? { id, src: { ...src, text: kept.text } } : null;
   }
 
   /** 줄 선 글을 하나씩 모델에 읽힌다. */

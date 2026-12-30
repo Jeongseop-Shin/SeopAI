@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
-const { createPortainer, judge, spanText, usageOf } = require('../src/main/portainer');
+const { createPortainer, judge, spanText, usageOf, logText, whyOf } = require('../src/main/portainer');
 
 const TOKEN = 'ptr_test0000000000';
 // 테스트에서는 잠그는 척만 한다
@@ -117,4 +117,17 @@ test('토큰은 연결한 주소로만 간다', async (t) => {
   a.st.redirect = `${b.url}/api/endpoints`; // 다른 곳으로 넘겨도 따라가지 않는다
   await assert.rejects(p.look(a.url), /연결하지 못했어요/);
   assert.equal(b.st.calls.length, 0);
+});
+
+test('도커 로그의 머리를 떼고, 색 글자와 비밀번호를 지운다', () => {
+  const frame = (kind, text) => { const body = Buffer.from(text); const head = Buffer.alloc(8); head[0] = kind; head.writeUInt32BE(body.length, 4); return Buffer.concat([head, body]); };
+  assert.equal(logText(Buffer.concat([frame(1, '시작\n'), frame(2, '\x1b[31mError\x1b[0m DB_PASSWORD=hunter2222\r\n')])), '시작\nError DB_PASSWORD=***\n');
+  assert.equal(logText(Buffer.from('머리 없는 로그\n')), '머리 없는 로그\n');
+  assert.equal(logText(Buffer.alloc(0)), '');
+});
+
+test('왜 멈췄는지만 꺼내고 환경 변수는 버린다', () => {
+  const why = whyOf({ RestartCount: 4, State: { Status: 'exited', ExitCode: 137, OOMKilled: true, StartedAt: '2026-01-01T00:00:00.1Z', FinishedAt: '0001-01-01T00:00:00Z', Health: { Log: [{ Output: '옛것' }, { Output: 'refused' }] } }, Config: { Env: ['SECRET=x'] }, HostConfig: { RestartPolicy: { Name: 'always' } } });
+  assert.deepEqual(why, { state: 'exited', exitCode: 137, outOfMemory: true, error: '', started: '2026-01-01T00:00:00', finished: '', restarts: 4, policy: 'always', health: 'refused' });
+  assert.equal(whyOf({}).exitCode, 0);
 });

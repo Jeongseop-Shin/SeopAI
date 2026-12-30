@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { due, prune } = require('../src/main/remind');
+const { due } = require('../src/main/remind');
 
 const time = (t, d = '2026-12-18') => new Date(`${d}T${t}`).getTime();
 const room = (extra = {}, fields = {}) => ({ id: 'r', type: 'room', status: 'booked', fields: { date: '2026-12-18', start: '15:00', end: '16:00', title: '주간 회의', room: '가나홀', ...fields }, ...extra });
@@ -41,5 +41,4 @@ test('시각을 바꾸면 다시 알리고, 끄면 알리지 않는다', () => {
   const moved = due({ todos: [], slips: [room({}, { start: '15:30' })], lead: 10, told: [first.key], now: time('15:20:00') });
   assert.equal(moved.length, 1);
   assert.deepEqual(run('14:55:00', { lead: 0 }), []);
-  assert.deepEqual(prune(['a 2026-12-17 09:00', 'b 2026-12-18 09:00'], '2026-12-18'), ['b 2026-12-18 09:00']);
 });

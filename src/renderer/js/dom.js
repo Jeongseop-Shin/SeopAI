@@ -20,7 +20,7 @@ const OS = {
 };
 
 /** 메인 프로세스에서 받아 온 값. 화면은 항상 이 값만 보고 그린다. */
-const S = { today: '', settings: {}, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], server: { ready: false }, model: { running: false, list: [], current: '' } };
+const S = { today: '', settings: { own: {}, company: {}, problems: [] }, todos: [], slips: [], outside: { rooms: [], leaves: [] }, daou: {}, ms: { ready: false, account: null, watch: {} }, inbox: [], server: { ready: false }, git: { ready: false }, model: { running: false, list: [], current: '' } };
 
 /** 글자는 모두 텍스트로 넣는다. 받은 메시지에 섞인 HTML이 실행되지 않게 하기 위해서다. */
 function el(tag, props = {}, ...children) {
@@ -77,6 +77,17 @@ function itemsOn(date) {
   }
   return list.sort((a, b) => (a.time || '~').localeCompare(b.time || '~'));
 }
+
+const unsaved = new Set(); // 아직 저장하지 않은 것
+/** 적는 동안에는 기다렸다가, 손을 멈추면 한 번만 저장하는 함수를 만든다. */
+function saveSoon(save, wait = 400) {
+  let timer = 0;
+  const now = () => { clearTimeout(timer); unsaved.delete(now); save(); };
+  return () => { clearTimeout(timer); timer = setTimeout(now, wait); unsaved.add(now); };
+}
+const saveNow = () => [...unsaved].forEach((run) => run());
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 let toastTimer = 0;
 function toast(text, undo) {

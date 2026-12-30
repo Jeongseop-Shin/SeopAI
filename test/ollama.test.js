@@ -11,7 +11,7 @@ let stopped = null;
 function stream(res) {
   const line = (content) => `${JSON.stringify({ message: { content } })}\n`;
   for (let i = 0; i < answer.length; i += 3) res.write(line(answer.slice(i, i + 3)));
-  if (!endless) { res.end(`${JSON.stringify({ done: true, message: { content: '' } })}\n`); return; }
+  if (!endless) { res.end(`${JSON.stringify({ done: true, message: { content: '' }, prompt_eval_count: 120, eval_count: 7 })}\n`); return; }
   const timer = setInterval(() => res.write(line('군더더기 ')), 5);
   stopped = new Promise((done) => { res.on('close', () => { clearInterval(timer); done(); }); });
 }
@@ -44,7 +44,9 @@ const job = (model) => ({ model, system: 's', user: 'u', schema: {} });
 
 test('생각하는 모델에만 생각을 끄라고 보낸다', async () => {
   answer = '{"a":1}';
-  await ollama.askJson(job('qwen3.5:9b'));
+  let used = null;
+  await ollama.askJson({ ...job('qwen3.5:9b'), onTiming: (t) => { used = t; } });
+  assert.deepEqual([used.read, used.wrote], [120, 7]); // 모델이 알려 준 토큰 수
   assert.equal(sent.at(-1).think, false);
   await ollama.askJson(job('qwen2.5:7b'));
   assert.equal('think' in sent.at(-1), false);
@@ -57,6 +59,7 @@ test('JSON이 끝나면 기다리지 않고 생성을 멈춘다', { timeout: 300
   const out = await ollama.askJson({ ...job('qwen3.5:9b'), onTiming: (t) => { timing = t; } });
   assert.equal(out.items[0].task, '한글 } 할 일');
   assert.ok(timing.total >= timing.first && timing.first >= 0);
+  assert.equal(timing.read, null); // 끝까지 듣지 못했으면 모른다고 한다
   await stopped; // 서버 쪽 연결도 닫혀야 GPU가 쉰다
   endless = false;
 });

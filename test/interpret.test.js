@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readCommand, readMessage, readTodo, pickRooms, pickServers, kindOf, withoutAsk } = require('../src/main/interpret');
+const { readCommand, readMessage, readTodo, pickRooms, kindOf, withoutAsk } = require('../src/main/interpret');
 
 const base = '2026-12-16';
 const work = { workStart: '09:00', workEnd: '18:00', lunchStart: '12:00', lunchEnd: '13:00', halfAt: '' };
@@ -248,16 +248,20 @@ test('서버 상태를 묻는 말', async () => {
   assert.equal((await cmd('위키 죽었어?', async () => ({ intent: 'server' }))).intent, 'server');
 });
 
-test('물어본 컨테이너는 모델이 목록에서 고른다', async () => {
-  const items = [{ server: 'main', name: 'web', group: 'demo', image: 'nginx' }, { server: 'main', name: 'maria', group: '', image: 'mariadb:11' }];
-  let job;
-  const ask = (out) => async (j) => { job = j; return out; };
-  const names = async (out) => (await pickServers('DB 살아 있어?', items, { ask: ask(out) }))?.map((i) => i.name) ?? null;
-  assert.deepEqual(await names({ scope: 'some', ids: [2, 99] }), ['maria']); // 목록에 없는 번호는 버린다
-  assert.match(job.user, /2\. maria \(서버: main, 묶음: 없음, 이미지: mariadb:11\)/);
-  assert.deepEqual(await names({ scope: 'some', ids: [] }), []);
-  assert.equal(await names({ scope: 'all', ids: [1] }), null);
-  assert.equal(await names({}), null);
-  assert.equal(await pickServers('DB', items, { ask: null }), null);
-  assert.equal(await pickServers('DB', items, { ask: async () => { throw new Error('꺼짐'); } }), null);
+test('깃 상태를 묻는 말', async () => {
+  for (const text of ['깃 상태 어때?', '깃에 뭐 바뀌었어?', '레포에 뭐 바뀌었어?', 'git 확인해줘', '최근 커밋 보여줘', '열린 PR 있어?', 'PR 열린 거 있나', '머지 안 된 거 있어?']) {
+    const r = await cmd(text);
+    assert.deepEqual([r.intent, r.unsupported], ['git', undefined], text);
+  }
+  // 내 PC에만 있는 것은 깃 서버로 알 수 없다
+  for (const text of ['아직 안 올린 커밋 있어?', '커밋 안 한 거 보여줘', '푸시 안 한 거 있나']) assert.equal((await cmd(text)).unsupported, 'local', text);
+  // 바꾸는 말은 알아듣기만 하고 하지 않는다
+  for (const text of ['web 12번 PR 머지해줘', '깃 브랜치 머지 좀 해줘']) assert.equal((await cmd(text)).unsupported, undefined, text); // 도장을 받고 한다
+  for (const text of ['깃 커밋해줘', '푸시 좀 해줘', '깃 풀 받아줘', '브랜치 만들어줘', '커밋 되돌려줘']) assert.equal((await cmd(text)).unsupported, 'control', text);
+  // 다른 일이 먼저인 말
+  assert.equal((await cmd('할 일에 깃 정리하기 추가해줘')).intent, 'todo');
+  assert.equal((await cmd('내일 3시 깃 브랜치 전략 회의실 잡아줘')).intent, 'room');
+  assert.equal((await cmd("김하나한테 팀즈로 '커밋 올렸어요' 보내줘")).intent, 'teams');
+  assert.notEqual((await cmd('포트폴리오 레포트 써줘')).intent, 'git');
+  assert.equal((await cmd('가나 프로젝트에 뭐 바뀌었어?', async () => ({ intent: 'git' }))).intent, 'git');
 });

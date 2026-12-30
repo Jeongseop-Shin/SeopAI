@@ -99,7 +99,7 @@ test('승인과 반려를 한 번만 알린다', async () => {
   assert.deepEqual((await leaves({ coming: [off('1', '2026-12-28', 'APPROVAL')], slips: [asked('1', 'approved')], before: yes.kept.leaves })).news, []);
 
   const no = await leaves({ docs: { 1: { state: 'returned', note: '날짜 확인' } }, slips: [asked('1')], before: [held('1', '2026-12-28')] });
-  assert.deepEqual([no.patches, no.news[0].state, no.news[0].note, no.news.length], [[['s1', { status: 'returned' }]], 'returned', '날짜 확인', 1]);
+  assert.deepEqual([no.patches, no.news[0].state, no.news[0].note, no.news.length], [[['s1', { status: 'returned', note: '날짜 확인' }]], 'returned', '날짜 확인', 1]);
   assert.deepEqual(no.kept.leaves, []);
 });
 

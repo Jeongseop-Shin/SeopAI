@@ -46,24 +46,39 @@ function pickJson(text) {
   return JSON.parse(json);
 }
 
-/** 답을 나오는 대로 읽다가 JSON이 끝나면 바로 멈춘다. 연결을 끊으면 Ollama도 생성을 멈춘다. */
+const COUNTS = 300; // 답이 끝난 뒤 몇 글자를 읽고 썼는지 알려 주기를 기다리는 시간(밀리초)
+/**
+ * 답을 나오는 대로 읽다가 JSON이 끝나면 멈춘다. 연결을 끊으면 Ollama도 생성을 멈춘다.
+ * @returns { out, read, wrote } read와 wrote는 토큰 수. read는 모델이 바로 알려 주지 않으면 null
+ */
 async function readUntilJson(res, onFirst) {
   const decoder = new TextDecoder();
+  const reader = res.body.getReader();
   let buffer = '';
   let content = '';
-  for await (const chunk of res.body) { // 도중에 return하면 연결이 닫힌다
-    buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop();
-    for (const line of lines.filter(Boolean)) {
-      const part = JSON.parse(line);
-      if (part.error) throw new Error(part.error);
-      onFirst();
-      content += part.message?.content || '';
+  let wrote = 0;
+  let last = null;
+  let until = 0; // JSON이 끝났으면 언제까지 더 읽을지
+  try {
+    while (!last && !(until && Date.now() >= until)) {
+      const next = reader.read();
+      const got = await (until ? Promise.race([next, new Promise((done) => { setTimeout(done, until - Date.now(), { done: true }); })]) : next);
+      if (got.done) break;
+      buffer += decoder.decode(got.value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines.filter(Boolean)) {
+        const part = JSON.parse(line);
+        if (part.error) throw new Error(part.error);
+        onFirst();
+        if (part.done) last = part;
+        else if (!until) wrote += 1; // 한 번에 토큰 하나씩 온다
+        if (!until) content += part.message?.content || '';
+      }
+      if (!until && firstObject(content)) until = Date.now() + COUNTS;
     }
-    if (firstObject(content)) break;
-  }
-  return pickJson(content);
+  } finally { reader.cancel().catch(() => {}); }
+  return { out: pickJson(content), read: last?.prompt_eval_count ?? null, wrote: last?.eval_count ?? wrote };
 }
 
 /** 답하기 전에 길게 생각하는 모델인지. 알 수 없으면 아니라고 본다. */
@@ -84,9 +99,10 @@ async function canThink(base, model) {
 
 /**
  * @param server 여럿이 쓰는 서버인지. 문맥 크기를 요청마다 다르게 달라고 하면 모델을 다시 올리므로 서버가 정한 크기를 쓴다.
- * @param onTiming 걸린 시간을 받을 함수. { total, first } 초 단위
+ * @param big 뒤로 갈수록 길어지는 일이면 처음부터 넓게 잡는다. 도중에 크기를 바꾸면 모델을 다시 올린다
+ * @param onTiming 걸린 시간과 읽고 쓴 토큰 수를 받을 함수. { total, first, read, wrote } 시간은 초 단위
  */
-async function askAt(base, server, { model, system, user, schema, timeout = 90000, onTiming = () => {} }) {
+async function askAt(base, server, { model, system, user, schema, big = false, timeout = 90000, onTiming = () => {} }) {
   // 목록에 없는 모델(클라우드 모델 포함)로는 아무것도 보내지 않는다.
   if (!(await modelsAt(base)).includes(model)) throw new Error(server ? '서버에 없는 모델이에요.' : '설치된 로컬 모델이 아니에요.');
   const think = await canThink(base, model);
@@ -105,14 +121,14 @@ async function askAt(base, server, { model, system, user, schema, timeout = 9000
       options: {
         temperature: 0,
         num_predict: 2048, // 답을 끝내지 못하고 계속 쓰는 경우를 막는다
-        ...(!server && { num_ctx: user.length > 4000 ? 24576 : 8192 }), // 모자라면 긴 메시지의 앞부분이 잘린다
+        ...(!server && { num_ctx: big || user.length > 4000 ? 24576 : 8192 }), // 모자라면 긴 메시지의 앞부분이 잘린다
       },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     }),
   });
   if (!res.ok) throw new Error(`Ollama 응답 ${res.status}`);
-  const out = await readUntilJson(res, () => { first ||= Date.now(); });
-  onTiming({ total: (Date.now() - began) / 1000, first: (first - began) / 1000 });
+  const { out, read, wrote } = await readUntilJson(res, () => { first ||= Date.now(); });
+  onTiming({ total: (Date.now() - began) / 1000, first: (first - began) / 1000, read, wrote });
   return out;
 }
 

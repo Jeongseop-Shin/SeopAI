@@ -2,17 +2,12 @@
 /**
  * 포테이너에서 서버와 컨테이너 상태를 읽는다.
  *
- * 보기만 한다. 모든 요청이 아래 get 하나를 지나고, GET밖에 보내지 못한다.
- * 액세스 토큰은 만든 사람의 권한을 그대로 가지므로 이 PC 계정에 묶인 암호로 잠가 두고,
- * 연결할 때 적은 주소로만 보낸다. 화면과 모델에는 토큰을 주지 않는다.
+ * 보기만 한다. 토큰을 다루고 요청을 보내는 일은 reader.js가 한다.
  */
-const fs = require('node:fs');
-const path = require('node:path');
+const { createReader } = require('./reader');
+const { mask } = require('./mask');
 
 const DOCKER = [1, 2, 4]; // 포테이너의 환경 종류 중 도커인 것(직접 연결, 에이전트, 엣지 에이전트)
-const TIMEOUT = 10000;
-const NO_TOKEN = '포테이너가 토큰을 받아 주지 않아요. 토큰이 지워졌거나 잘못 복사됐을 수 있어요. 설정 > 서버 상태에서 다시 연결해 주세요.';
-const OFFLINE = '포테이너에 연결하지 못했어요. 회사 네트워크에 연결되어 있는지, 설정의 주소가 맞는지 확인해 주세요.';
 
 const UNIT = { second: '초', minute: '분', hour: '시간', day: '일', week: '주', month: '개월', year: '년' };
 /** 도커가 영어로 주는 길이. "About an hour" -> "1시간" */
@@ -58,6 +53,30 @@ function usageOf(raw) {
   return { cpu: passed > 0 ? Math.max(0, (spent / passed) * 100) : 0, memory: Math.max(0, usage - cache), limit };
 }
 
+/** 도커 로그는 줄마다 8바이트 머리(어느 출력인지, 길이)가 붙어 온다. 터미널을 붙인 컨테이너는 머리 없이 온다. */
+function logText(raw) {
+  const parts = [];
+  let at = 0;
+  while (at + 8 <= raw.length && raw[at] <= 2 && !raw[at + 1] && !raw[at + 2] && !raw[at + 3]) {
+    const size = raw.readUInt32BE(at + 4);
+    parts.push(raw.subarray(at + 8, at + 8 + size));
+    at += 8 + size;
+  }
+  const text = (parts.length ? Buffer.concat(parts) : raw).toString('utf8');
+  return mask(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, ''));
+}
+
+/** 컨테이너가 왜 멈췄는지 볼 값만 고른다. 환경 변수에는 비밀번호가 많아서 꺼내지 않는다. */
+function whyOf(raw) {
+  const st = raw.State || {};
+  const time = (v) => (v && !String(v).startsWith('0001') ? String(v).slice(0, 19) : '');
+  return {
+    state: String(st.Status || ''), exitCode: Number(st.ExitCode) || 0, outOfMemory: Boolean(st.OOMKilled), error: mask(st.Error).slice(0, 300),
+    started: time(st.StartedAt), finished: time(st.FinishedAt), restarts: Number(raw.RestartCount) || 0,
+    policy: String(raw.HostConfig?.RestartPolicy?.Name || ''), health: mask(st.Health?.Log?.at(-1)?.Output).trim().slice(0, 400),
+  };
+}
+
 const ORDER = { bad: 0, off: 1, ok: 2 };
 function toItem(raw) {
   const labels = raw.Labels || {};
@@ -72,39 +91,19 @@ function toItem(raw) {
   };
 }
 
-/**
- * @param file 잠근 토큰을 둘 파일
- * @param lock { can(), encrypt(text), decrypt(buffer) }. Electron에서는 safeStorage
- */
 function createPortainer({ file, lock }) {
-  let kept = null; // { url, token }
-  let loaded = false;
+  const reader = createReader({ file, lock, name: '포테이너', place: '서버 상태', headers: (token) => ({ 'X-API-Key': token }) });
+  const { get } = reader;
 
-  async function load(url) {
-    if (!loaded) {
-      loaded = true;
-      try { kept = JSON.parse(await lock.decrypt(fs.readFileSync(file))); } catch { kept = null; }
-    }
-    return url && kept?.url === url ? kept.token : ''; // 주소가 바뀌면 예전 토큰을 새 주소로 보내지 않는다
-  }
-
-  async function get(url, token, where) {
-    let res;
-    try {
-      // 다른 주소로 넘기면 토큰도 따라가니 넘겨주기(redirect)는 받지 않는다
-      res = await fetch(`${url}/api/${where}`, { method: 'GET', headers: { 'X-API-Key': token }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
-    } catch {
-      throw new Error(OFFLINE);
-    }
-    if (res.status === 401) throw Object.assign(new Error(NO_TOKEN), { login: true });
-    if (!res.ok) throw new Error(`포테이너가 답하지 않았어요 (${res.status}).`);
-    try { return await res.json(); } catch { throw new Error('포테이너 주소가 아닌 것 같아요. 설정 > 서버 상태의 주소를 확인해 주세요.'); }
+  function box(server, id) {
+    if (!Number.isInteger(server) || !/^[0-9a-f]{12,64}$/.test(id)) throw new Error('없는 컨테이너예요.');
+    return `endpoints/${server}/docker/containers/${id}`;
   }
 
   /** 볼 수 있는 도커 서버들 */
   async function servers(url, token) {
     const list = await get(url, token, 'endpoints');
-    if (!Array.isArray(list)) throw new Error('포테이너 주소가 아닌 것 같아요. 설정 > 서버 상태의 주소를 확인해 주세요.');
+    if (!Array.isArray(list)) throw reader.wrong();
     return list.filter((e) => DOCKER.includes(e.Type)).map((e) => {
       const snap = e.Snapshots?.[0] || {}; // 포테이너가 5분쯤마다 적어 두는 값. 서버 사양만 쓴다
       return {
@@ -115,34 +114,20 @@ function createPortainer({ file, lock }) {
   }
 
   return {
-    ready: async (url) => Boolean(await load(url)),
+    ready: reader.ready,
+    forget: reader.forget,
 
     /** 토큰이 맞는지 물어보고 맞을 때만 저장한다. @returns 볼 수 있는 서버 이름들 */
     async connect(url, token) {
-      const key = String(token || '').trim();
-      if (!url) throw new Error('포테이너 주소를 적어 주세요.');
-      if (!/^[\x21-\x7e]{10,300}$/.test(key)) throw new Error('액세스 토큰을 그대로 붙여넣어 주세요.');
+      const key = reader.clean(url, token);
       const found = await servers(url, key);
-      kept = { url, token: key };
-      loaded = true;
-      if (await lock.can()) { // 잠글 수 없으면 이번 실행 동안만 기억한다
-        const data = await lock.encrypt(JSON.stringify(kept));
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(`${file}.tmp`, data, { mode: 0o600 });
-        fs.renameSync(`${file}.tmp`, file);
-      }
+      await reader.keep(url, key);
       return found.map((s) => s.name);
-    },
-    forget() {
-      kept = null;
-      loaded = true;
-      fs.rmSync(file, { force: true });
     },
 
     /** 지금 상태. 한 서버가 답하지 않아도 나머지는 보여 준다. */
     async look(url) {
-      const token = await load(url);
-      if (!token) throw Object.assign(new Error('설정 > 서버 상태에서 포테이너를 먼저 연결해 주세요.'), { login: true });
+      const token = await reader.token(url);
       return Promise.all((await servers(url, token)).map(async (server) => {
         try {
           const list = await get(url, token, `endpoints/${server.id}/docker/containers/json?all=1`);
@@ -157,12 +142,18 @@ function createPortainer({ file, lock }) {
 
     /** 컨테이너 하나의 CPU와 메모리. 도커가 1초쯤 재고 답한다. */
     async usage(url, server, id) {
-      if (!Number.isInteger(server) || !/^[0-9a-f]{12,64}$/.test(id)) throw new Error('없는 컨테이너예요.');
-      const token = await load(url);
-      if (!token) throw Object.assign(new Error('설정 > 서버 상태에서 포테이너를 먼저 연결해 주세요.'), { login: true });
-      return usageOf(await get(url, token, `endpoints/${server}/docker/containers/${id}/stats?stream=false`));
+      return usageOf(await get(url, await reader.token(url), `${box(server, id)}/stats?stream=false`));
+    },
+    /** 언제, 왜 멈췄는지 */
+    async why(url, server, id) {
+      return whyOf(await get(url, await reader.token(url), `${box(server, id)}/json`));
+    },
+    /** 마지막 로그. 시각은 UTC로 온다. */
+    async logs(url, server, id, lines = 200) {
+      const tail = Math.min(Math.max(Math.round(lines) || 200, 10), 1000);
+      return logText(await reader.bytes(url, await reader.token(url), `${box(server, id)}/logs?stdout=1&stderr=1&timestamps=1&tail=${tail}`));
     },
   };
 }
 
-module.exports = { createPortainer, judge, spanText, usageOf };
+module.exports = { createPortainer, judge, spanText, usageOf, logText, whyOf };

@@ -35,7 +35,4 @@ function due({ todos, slips, rooms = [], lead, now, told }) {
     .map((i) => ({ key: i.key, title: `${Math.ceil((i.start - now) / 60000)}분 뒤: ${i.name}`, body: i.body, room: Boolean(i.room) }));
 }
 
-/** 지난 날짜의 key는 더 필요 없다. */
-const prune = (told, today) => told.filter((key) => key.split(' ')[1] >= today);
-
-module.exports = { due, prune };
+module.exports = { due };
