@@ -112,9 +112,8 @@ function renew(base) {
       return false;
     } finally {
       if (!win.isDestroyed()) win.destroy();
-      renewing = null;
     }
-  })();
+  })().finally(() => { renewing = null; }); // 어떻게 끝나든 비운다. 남겨 두면 다음 만료 때 갱신을 건너뛴다
   return renewing;
 }
 
