@@ -1,0 +1,15 @@
+node_modules/
+dist/
+
+# 로그인 정보가 실수로 올라가지 않게 막는다
+auth*.json
+*.storage.json
+.env*
+!.env.example
+
+*.log
+.DS_Store
+Thumbs.db
+
+# exe 빌드할 때 만드는 버전 정보
+src/main/build.json
