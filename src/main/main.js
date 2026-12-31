@@ -18,6 +18,7 @@ const practice = require('./daou/practice');
 const live = require('./daou/live');
 const mine = require('./daou/mine');
 const { away: readAway } = require('./daou/away');
+const { createLoginPrompt } = require('./daou/loginprompt');
 const { createGen } = require('./gen');
 const { createPortainer } = require('./portainer');
 const { createGitea } = require('./gitea');
@@ -143,7 +144,11 @@ app.whenReady().then(async () => {
   const keepCopy = () => { try { store.backup(); } catch (err) { console.error('backup failed:', err.message); } }; // 다음에 다시 뜬다
   setTimeout(keepCopy, 30 * 1000);
   setInterval(keepCopy, 60 * 60 * 1000);
-  win.on('show', () => { if (Date.now() - lookedAt > 60 * 1000) lookForUpdate(); watch.wake(); });
+  win.on('show', () => {
+    if (Date.now() - lookedAt > 60 * 1000) lookForUpdate();
+    watch.wake();
+    setImmediate(loginPrompt.shown); // 앱 창이 앞으로 나온 뒤에 띄워야 로그인 창이 뒤에 깔리지 않는다
+  });
   setInterval(remindSoon, 15 * 1000);
   setTimeout(watchDev, 60 * 1000); // 켜고 1분 뒤에 본 것을 기준으로 삼는다
   setInterval(watchDev, 5 * 60 * 1000);
@@ -247,6 +252,8 @@ async function remindSoon() {
 
 const daou = { tried: 0, at: 0, login: false, problem: '' }; // login은 다시 로그인해야 하는지
 let following = null;
+/** 켰을 때 로그인이 풀려 있으면 로그인 창을 띄운다. 설정에서 직접 로그아웃했으면(signedOut) 띄우지 않는다. */
+const loginPrompt = createLoginPrompt({ visible: () => win.isVisible(), open: () => openLogin() });
 const NOBODY = { url: '', people: 0, from: '', to: '', list: [], problem: '' };
 let away = NOBODY; // 다른 사람의 휴가. 남의 일정이라 저장하지 않고 켜져 있는 동안만 기억한다
 const awayNow = () => (settings.get().practice || away.url !== settings.get().daouUrl ? NOBODY : away);
@@ -265,6 +272,7 @@ async function follow(cfg) {
   const shown = () => JSON.stringify([slips.list(), outside.get(url), away]);
   const before = shown();
   const news = [];
+  let read = false;
   Object.assign(daou, { tried: Date.now(), login: false, problem: '' });
   for (const part of [mine.rooms, mine.leaves]) {
     try {
@@ -274,12 +282,14 @@ async function follow(cfg) {
       out.patches.forEach(([id, patch]) => slips.patch(id, patch));
       outside.save(url, out.kept);
       news.push(...out.news);
+      read = true;
     } catch (err) {
       daou.problem = err.message;
       daou.login = Boolean(err.needLogin);
       if (daou.login) break;
     }
   }
+  if (read && store.state.get('signedOut')) store.state.set('signedOut', '');
   if (!daou.login) {
     // 이것만 안 되는 것은 권한 문제일 수 있어서 내 일정을 맞춘 것과 따로 알린다
     const next = await readAway({ today: when.today(), read: live.reader(url) })
@@ -296,6 +306,7 @@ async function follow(cfg) {
     });
   }
   if (!win.isDestroyed()) win.webContents.send('followed', { ...daouState(), changed: shown() !== before });
+  if (!quitting) loginPrompt.checked({ need: daou.login && !store.state.get('signedOut'), read });
 }
 /** 사내 AI 생성 서버 화면 */
 const gen = createGen({ BrowserWindow, session, shell });
@@ -786,6 +797,7 @@ function askLogin(err) {
   throw err;
 }
 function openLogin() {
+  loginPrompt.stop();
   live.login(settings.get().daouUrl, () => {
     win.webContents.send('daou-ready');
     win.show();
@@ -1206,6 +1218,8 @@ const api = {
     await following;
     await live.logout(settings.get().daouUrl, paths.loginFile());
     outside.forget();
+    loginPrompt.stop();
+    store.state.set('signedOut', true);
     away = NOBODY;
     Object.assign(daou, { tried: Date.now(), at: 0, login: true });
   },
